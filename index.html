@@ -669,7 +669,7 @@
         <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
           <button @click="bdSaveList()" :disabled="!bd.items.length" class="px-3 py-1.5 rounded-lg border border-neon-green text-neon-green disabled:opacity-40" x-text="bd.libId ? '💾 Mettre à jour' : '💾 Enregistrer'"></button>
           <button @click="bdNew()" class="px-3 py-1.5 rounded-lg border border-void-700 text-slate-300 hover:border-slate-500">＋ Nouvelle liste</button>
-          <button @click="bdLibOpen=!bdLibOpen" class="px-3 py-1.5 rounded-lg border border-void-700 text-slate-300 hover:border-slate-500" x-text="'📚 Mes listes (' + bdLib.lists.length + ')'"></button>
+          <button @click="bdLibOpen=!bdLibOpen" class="px-3 py-1.5 rounded-lg border border-void-700 text-slate-300 hover:border-slate-500" x-text="'📚 Mes listes (' + bdMine().length + ')' + (bdSharedWithMe().length ? ' · 🤝 ' + bdSharedWithMe().length : '')"></button>
           <span class="hidden md:inline-block w-px h-5 bg-void-700 mx-1"></span>
           <button @click="bdCopy()" :disabled="!bd.items.length" class="px-3 py-1.5 rounded-lg border border-neon-cyan/60 text-neon-cyan disabled:opacity-40" x-text="bdCopied ? '✓ Copié' : 'Copier'"></button>
           <button @click="bdTxt()" :disabled="!bd.items.length" class="px-3 py-1.5 rounded-lg border border-neon-cyan/60 text-neon-cyan disabled:opacity-40">⬇ TXT</button>
@@ -678,23 +678,45 @@
           <span x-show="bdLibMsg" class="text-neon-green" x-text="bdLibMsg"></span>
         </div>
         <!-- Bibliothèque -->
-        <div x-show="bdLibOpen" x-cloak class="rounded-lg border border-void-700 p-3 space-y-3">
+        <div x-show="bdLibOpen" x-cloak class="rounded-lg border border-void-700 p-3 space-y-4">
           <div class="flex items-center justify-between"><h3 class="font-orbitron text-[11px] tracking-widest text-neon-green">MES LISTES</h3>
-            <button x-show="canEdit()" @click="bdAddFolder()" class="text-[11px] border border-void-700 rounded px-2 py-0.5 text-slate-300 hover:bg-void-700">＋ Dossier</button></div>
-          <p x-show="!bdLib.lists.length" class="text-xs text-slate-500">Aucune liste enregistrée.</p>
-          <template x-for="g in bdLibGroups()" :key="g.name"><div class="space-y-1">
-            <div class="flex items-center gap-2 text-xs"><span class="font-semibold text-neon-green" x-text="(g.name ? '📁 ' + g.name : '📄 Sans dossier') + ' (' + g.items.length + ')'"></span>
-              <template x-if="g.name && canEdit()"><button @click="bdRenFolder(g.name)" class="text-[10px] text-slate-400 hover:text-slate-200">✎</button></template>
-              <template x-if="g.name && canDelete()"><button @click="bdDelFolder(g.name)" class="text-[10px] text-slate-400 hover:text-neon-red">🗑</button></template></div>
-            <template x-for="l in g.items" :key="l.id"><div class="flex flex-wrap items-center gap-2 text-xs bg-void-800 border border-void-700 rounded px-2 py-1">
-              <span class="flex-1 min-w-[120px] text-slate-200" x-text="l.name + ' — ' + l.faction + ' (' + l.pts + ' pts, ' + (l.system === '40k' ? '40k' : 'AoS') + ')' + (l.by ? ' · ' + l.by : '')"></span>
-              <select x-show="canEdit()" :value="l.folder" @change="bdMoveList(l.id, $event.target.value)" class="bg-void-900 border border-void-700 rounded px-1 py-0.5 text-[10px] text-slate-300">
-                <option value="">Sans dossier</option><template x-for="f in bdFolderNames()" :key="f"><option :value="f" :selected="l.folder===f" x-text="'📁 ' + f"></option></template></select>
-              <button @click="bdOpenList(l.id)" class="text-neon-green border border-neon-green/30 rounded px-2 py-0.5">Ouvrir</button>
-              <button @click="bdDupList(l.id)" title="Dupliquer" class="text-slate-400 hover:text-neon-cyan">⧉</button>
-              <button x-show="canDelete()" @click="bdDelList(l.id)" title="Supprimer" class="text-slate-400 hover:text-neon-red">🗑</button>
-            </div></template></div></template>
-          <p class="text-[10px] font-mono text-slate-500">Listes synchronisées avec Firestore et partagées entre les comptes (copie locale conservée hors ligne).</p>
+            <span x-show="isAdmin()" class="text-[10px] font-mono text-neon-amber">Vue admin : toutes les listes et tous les dossiers</span></div>
+          <p x-show="!bdVisibleLists().length" class="text-xs text-slate-500">Aucune liste enregistrée.</p>
+          <!-- Un dossier racine par utilisateur (l'admin les voit tous) -->
+          <template x-for="sp in bdSpaces()" :key="'sp-' + sp.o">
+            <div class="space-y-2 rounded-lg border border-void-700/70 p-2">
+              <div class="flex items-center gap-2 text-xs">
+                <span class="font-orbitron text-[11px] tracking-wider text-neon-cyan" x-text="'📁 ' + (sp.o || 'Sans propriétaire')"></span>
+                <span class="text-[10px] font-mono text-slate-500" x-text="'(' + bdOwnedBy(sp.o).length + ' liste' + (bdOwnedBy(sp.o).length > 1 ? 's' : '') + ')'"></span>
+                <template x-if="bdOwnsSpace(sp.o) && canEdit()"><button @click="bdAddFolder(sp.o)" class="text-[11px] border border-void-700 rounded px-2 py-0.5 text-slate-300 hover:bg-void-700">＋ Dossier</button></template>
+              </div>
+              <template x-for="g in bdLibGroups(sp.o)" :key="sp.o + '|' + g.name"><div class="space-y-1 pl-2">
+                <div class="flex items-center gap-2 text-xs"><span class="font-semibold text-neon-green" x-text="(g.name ? '📁 ' + g.name : '📄 Sans dossier') + ' (' + g.items.length + ')'"></span>
+                  <template x-if="g.name && bdOwnsSpace(sp.o) && canEdit()"><button @click="bdRenFolder(sp.o, g.name)" title="Renommer le dossier" class="text-[10px] text-slate-400 hover:text-slate-200">✎</button></template>
+                  <template x-if="g.name && bdOwnsSpace(sp.o) && canDelete()"><button @click="bdDelFolder(sp.o, g.name)" title="Supprimer le dossier" class="text-[10px] text-slate-400 hover:text-neon-red">🗑</button></template></div>
+                <template x-for="l in g.items" :key="l.id"><div class="flex flex-wrap items-center gap-2 text-xs bg-void-800 border border-void-700 rounded px-2 py-1">
+                  <span class="flex-1 min-w-[120px] text-slate-200" x-text="l.name + ' — ' + l.faction + ' (' + l.pts + ' pts, ' + (l.system === '40k' ? '40k' : 'AoS') + ')'"></span>
+                  <span x-show="bdShareLabel(l)" class="text-[10px] font-mono px-1.5 py-0.5 rounded border border-neon-cyan/40 text-neon-cyan" x-text="bdShareLabel(l)"></span>
+                  <select x-show="canEdit()" :value="l.folder" @change="bdMoveList(l.id, $event.target.value)" class="bg-void-900 border border-void-700 rounded px-1 py-0.5 text-[10px] text-slate-300">
+                    <option value="">Sans dossier</option><template x-for="f in bdFolderNames(sp.o)" :key="f"><option :value="f" :selected="l.folder===f" x-text="'📁 ' + f"></option></template></select>
+                  <button @click="bdOpenList(l.id)" class="text-neon-green border border-neon-green/30 rounded px-2 py-0.5">Ouvrir</button>
+                  <button @click="bdOpenShare(l.id)" title="Partager" class="text-neon-cyan border border-neon-cyan/30 rounded px-2 py-0.5">🔗 Partager</button>
+                  <button @click="bdDupList(l.id)" title="Dupliquer" class="text-slate-400 hover:text-neon-cyan">⧉</button>
+                  <button x-show="canDelete()" @click="bdDelList(l.id)" title="Supprimer" class="text-slate-400 hover:text-neon-red">🗑</button>
+                </div></template></div></template>
+            </div>
+          </template>
+          <!-- Listes partagées avec moi (lecture seule, ouverture en pop-up) -->
+          <div x-show="!isAdmin() && bdSharedWithMe().length" class="space-y-1 rounded-lg border border-neon-cyan/30 p-2">
+            <h4 class="font-orbitron text-[11px] tracking-widest text-neon-cyan" x-text="'🤝 PARTAGÉES AVEC MOI (' + bdSharedWithMe().length + ')'"></h4>
+            <template x-for="l in bdSharedWithMe()" :key="'sh-' + l.id"><div class="flex flex-wrap items-center gap-2 text-xs bg-void-800 border border-void-700 rounded px-2 py-1">
+              <span class="flex-1 min-w-[120px] text-slate-200" x-text="l.name + ' — ' + l.faction + ' (' + l.pts + ' pts, ' + (l.system === '40k' ? '40k' : 'AoS') + ') · par ' + (l.by || '?')"></span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded border border-void-700 text-slate-400" x-text="l.shareAll ? '🌐 Tout le monde' : '👤 Vous'"></span>
+              <button @click="bdOpenView(l.id)" class="text-neon-green border border-neon-green/30 rounded px-2 py-0.5">👁 Voir</button>
+              <button @click="bdDupList(l.id)" title="Copier dans mes listes" class="text-slate-400 hover:text-neon-cyan">⧉</button>
+            </div></template>
+          </div>
+          <p class="text-[10px] font-mono text-slate-500">Chaque compte a son dossier. Vous gérez uniquement vos listes ; une liste partagée est en lecture seule pour les autres.</p>
         </div>
       </div>
 
@@ -1412,6 +1434,80 @@
     </template>
   </main>
 
+
+  <!-- ===================== PARTAGE D'UNE LISTE ===================== -->
+  <div x-show="bdShare" x-cloak @click.self="bdShare=null" class="fixed inset-0 bg-black/70 z-[70] flex items-center justify-center p-4">
+    <template x-if="bdShare"><div class="w-full max-w-md bg-void-900 border border-void-700 rounded-xl p-5 space-y-4">
+      <h3 class="font-orbitron text-xs tracking-widest text-neon-cyan">PARTAGER LA LISTE</h3>
+      <p class="text-xs font-mono text-slate-300" x-text="bdShare.title"></p>
+      <div class="flex flex-col gap-2 text-xs font-mono">
+        <button @click="bdShare.mode='none'" class="text-left px-3 py-2 rounded-lg border transition" :class="bdShare.mode==='none' ? 'border-neon-green text-neon-green bg-neon-green/10' : 'border-void-700 text-slate-300 hover:bg-void-700'">🔒 Privée — visible par moi seul</button>
+        <button @click="bdShare.mode='users'" class="text-left px-3 py-2 rounded-lg border transition" :class="bdShare.mode==='users' ? 'border-neon-green text-neon-green bg-neon-green/10' : 'border-void-700 text-slate-300 hover:bg-void-700'">👥 Avec des membres précis (lecture seule)</button>
+        <button @click="bdShare.mode='all'" class="text-left px-3 py-2 rounded-lg border transition" :class="bdShare.mode==='all' ? 'border-neon-green text-neon-green bg-neon-green/10' : 'border-void-700 text-slate-300 hover:bg-void-700'">🌐 Avec tout le monde (lecture seule)</button>
+      </div>
+      <div x-show="bdShare.mode==='users'" class="space-y-2">
+        <div class="max-h-44 overflow-y-auto space-y-1 border border-void-700 rounded-lg p-2">
+          <p x-show="!bdMembers.length" class="text-[11px] text-slate-500 font-mono">Aucun autre membre trouvé : saisissez un identifiant ci-dessous.</p>
+          <template x-for="m in bdMembers" :key="m"><label class="flex items-center gap-2 text-xs font-mono text-slate-200 cursor-pointer">
+            <input type="checkbox" :checked="bdShare.users.includes(m)" @change="bdShareToggle(m)"><span x-text="m"></span></label></template>
+        </div>
+        <form @submit.prevent="bdShareAddName()" class="flex gap-2">
+          <input x-model="bdShare.newName" placeholder="Ajouter un identifiant" class="flex-1 bg-void-800 border border-void-700 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-200">
+          <button type="submit" class="text-xs font-mono px-3 py-1.5 rounded-lg border border-void-700 text-slate-300 hover:bg-void-700">＋</button>
+        </form>
+      </div>
+      <div x-show="isAdmin()" class="flex items-center gap-2 text-xs font-mono">
+        <label class="text-slate-400">Propriétaire</label>
+        <select x-model="bdShare.owner" class="flex-1 bg-void-800 border border-void-700 rounded-lg px-2 py-1.5 text-slate-200">
+          <template x-for="o in bdOwnerChoices()" :key="o"><option :value="o" :selected="o===bdShare.owner" x-text="o || '(aucun)'"></option></template>
+        </select>
+      </div>
+      <div class="flex justify-end gap-3 pt-1">
+        <button @click="bdShare=null" class="text-[11px] font-mono text-slate-400 hover:text-slate-200">Annuler</button>
+        <button @click="bdShareApply()" class="text-xs font-mono px-4 py-1.5 rounded-lg border border-neon-green/50 text-neon-green hover:bg-neon-green/10">Enregistrer</button>
+      </div>
+    </div></template>
+  </div>
+
+  <!-- ===================== LISTE PARTAGÉE (POP-UP LECTURE SEULE) ===================== -->
+  <div x-show="bdView" x-cloak @click.self="bdView=null" @keydown.escape.window="bdView=null" class="fixed inset-0 bg-black/70 z-[70] flex items-center justify-center p-4">
+    <template x-if="bdView"><div class="w-full max-w-lg max-h-[85vh] flex flex-col bg-void-900 border border-void-700 rounded-xl shadow-glowCyan">
+      <div class="flex items-start justify-between gap-3 p-4 border-b border-void-700">
+        <div class="min-w-0">
+          <h3 class="font-orbitron text-xs tracking-widest text-neon-cyan break-words" x-text="bdView.snap.title"></h3>
+          <p class="text-[10px] font-mono text-slate-500 mt-1" x-text="'Liste de ' + (bdView.by || '?') + ' · ' + bdView.scope + ' · lecture seule'"></p>
+        </div>
+        <button @click="bdView=null" class="text-slate-500 hover:text-slate-200">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-1 text-xs font-mono">
+        <!-- En-tête : faction, force, détachements, total -->
+        <div class="rounded-lg border border-void-700 bg-void-800/60 p-3 mb-2 space-y-1.5">
+          <div class="flex justify-between gap-3"><span class="text-slate-500">Faction</span><span class="text-slate-200 text-right" x-text="bdView.snap.faction || '—'"></span></div>
+          <div class="flex justify-between gap-3" x-show="bdView.snap.force"><span class="text-slate-500">Force</span><span class="text-slate-200 text-right" x-text="bdView.snap.force"></span></div>
+          <div class="flex justify-between gap-3 items-start"><span class="text-slate-500 shrink-0">Détachement(s)</span>
+            <span class="text-neon-amber text-right" x-text="(bdView.snap.dets && bdView.snap.dets.length) ? bdView.snap.dets.join(' + ') : 'Aucun'"></span></div>
+          <div class="flex justify-between gap-3 pt-1.5 border-t border-void-700"><span class="text-slate-500">Total de la liste</span>
+            <span class="text-neon-amber font-bold" :class="bdView.snap.limit && bdView.snap.total > bdView.snap.limit ? 'text-neon-red' : ''" x-text="bdView.snap.total + (bdView.snap.limit ? ' / ' + bdView.snap.limit : '') + ' pts'"></span></div>
+        </div>
+        <template x-for="(ln, i) in bdView.snap.lines" :key="i">
+          <div>
+            <template x-if="ln.h"><p class="pt-3 pb-1 text-neon-green tracking-widest border-b border-void-700" x-text="ln.h"></p></template>
+            <template x-if="!ln.h"><div :class="ln.i ? 'pl-4 border-l border-void-700 ml-1' : ''">
+              <div class="flex justify-between gap-3" :class="ln.i ? 'text-slate-400' : 'text-slate-200'">
+                <span x-text="(ln.i ? '↳ attaché : ' : '') + ln.n"></span><span class="shrink-0 text-neon-amber" x-text="ln.p + ' pts'"></span></div>
+              <p x-show="ln.e" class="pl-3 text-[11px] text-neon-cyan" x-text="'✦ Amélioration : ' + ln.e + (ln.ec ? ' (+' + ln.ec + ' pts)' : '')"></p>
+            </div></template>
+          </div>
+        </template>
+      </div>
+      <div class="flex flex-wrap items-center justify-end gap-2 p-4 border-t border-void-700 text-xs font-mono">
+        <span x-show="bdLibMsg" class="mr-auto text-neon-green" x-text="bdLibMsg"></span>
+        <button @click="bdViewCopy()" class="px-3 py-1.5 rounded-lg border border-neon-cyan/60 text-neon-cyan" x-text="bdCopied ? '✓ Copié' : 'Copier le texte'"></button>
+        <button @click="bdDupList(bdView.id); bdView=null" class="px-3 py-1.5 rounded-lg border border-neon-green/60 text-neon-green">⧉ Copier dans mes listes</button>
+        <button @click="bdView=null" class="px-3 py-1.5 rounded-lg border border-void-700 text-slate-300">Fermer</button>
+      </div>
+    </div></template>
+  </div>
 
   <!-- ===================== FOLDER PICKER ===================== -->
   <div x-show="folderPick" x-cloak @click.self="folderPick=null" class="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4">
@@ -3260,7 +3356,7 @@ function warRoomApp() {
     cxOpen: { '40k':true, 'aos':true }, cxSel: null, cxQ: '', cxTxt: false,
     kwTip: null, kwTimer: null, kwEdit: false, kwDraft: '',
     bd: { f:'', q:'', name:'', limit:2000, size:'strike', dets:[], items:[], libId:'', cat:'', afford:false, sort:'az', group:'role' }, bdCopied: false, bdSel: '', bdPv: '', bdCol: {},
-    bdLib: { lists:[], folders:[] }, bdLibOpen: false, bdLibMsg: '',
+    bdLib: { lists:[], folders:[] }, bdLibOpen: false, bdLibMsg: '', bdShare: null, bdView: null, bdMembers: [], _bdFLeg: [], _bdFOwn: {},
     bdSizes: { incursion:{ l:'Incursion', pts:1000, dp:2, en:2, ul:2 }, strike:{ l:'Strike Force', pts:2000, dp:3, en:4, ul:3 } },
     cxDeps() { return this.wStatus + '|' + this.aStatus; },
     kwGloss() { try { return JSON.parse(localStorage.getItem('warroom_kwgloss') || '{}'); } catch (e) { return {}; } },
@@ -3407,7 +3503,7 @@ function warRoomApp() {
     },
     bdLines() {
       const R = this.bdRule(), L = [], ids = new Set(this.bd.items.map(x => String(x.uid))), hosts = this.bdHostSet();
-      const line = (it, i) => { const e = this.bdEnhOf(it); return { n:it.n, e:e ? e.n : '', p:(+it.pts || 0) + (e ? e.c : 0), i }; };
+      const line = (it, i) => { const e = this.bdEnhOf(it); return { n:it.n, e:e ? e.n : '', ec:e ? e.c : 0, p:(+it.pts || 0) + (e ? e.c : 0), i }; };
       const top = this.bd.items.filter(x => !x.att || !ids.has(String(x.att))), cats = [];
       top.forEach(x => { const k = this.bdSecOf(x, hosts); if (!cats.includes(k)) cats.push(k); });
       cats.sort((a, b) => this.bdSecRank(a) - this.bdSecRank(b));
@@ -3469,19 +3565,48 @@ function warRoomApp() {
       pdf.save(this.bdFile('pdf'));
     },
     // --- Bibliothèque de listes (dossiers) ---
-    bdLibLoad() { try { const o = JSON.parse(localStorage.getItem('warroom_bd_lib') || 'null'); if (o) this.bdLib = { lists:o.lists || [], folders:o.folders || [] }; } catch (e) {} },
+    bdLibLoad() { try { const o = JSON.parse(localStorage.getItem('warroom_bd_lib') || 'null'); if (o) this.bdLib = { lists:o.lists || [], folders:(o.folders || []).map(f => typeof f === 'string' ? { o:'', n:f } : f) }; } catch (e) {} },
     bdLibSave() { try { localStorage.setItem('warroom_bd_lib', JSON.stringify(this.bdLib)); } catch (e) { this.bdLibMsg = 'Stockage navigateur plein.'; } },
     bdFlash(m) { this.bdLibMsg = m; setTimeout(() => { if (this.bdLibMsg === m) this.bdLibMsg = ''; }, 2500); },
-    // --- Synchro Firestore : un document « roster_<id> » par liste dans warroom_data + « roster-folders » pour les dossiers ---
+    // --- Droits : chaque liste appartient à un compte (l.by). L'admin gère tout ; les autres gèrent seulement leurs listes ---
     bdUser() { return (this.user && this.user.username) || ''; },
-    bdFromDoc(d) { try { return { id:d.id, name:d.name || 'Liste', system:d.system, faction:d.faction || '', pts:d.pts || 0, folder:d.folder || '', date:d.date || '', by:d.by || '', data:JSON.parse(d.json), cl:1 }; } catch (e) { return null; } },
+    bdOwns(l) { return !!this.user && !!l && (this.isAdmin() || (!!l.by && l.by === this.bdUser())); },
+    bdOwnsSpace(o) { return !!this.user && (this.isAdmin() || (!!o && o === this.bdUser())); },
+    bdVisible(l) { return !!this.user && !!l && (this.bdOwns(l) || !!l.shareAll || (Array.isArray(l.sharedWith) && l.sharedWith.includes(this.bdUser()))); },
+    bdVisibleLists() { return this.bdLib.lists.filter(l => this.bdVisible(l)); },
+    bdMine() { return this.bdLib.lists.filter(l => this.bdOwns(l)); },
+    bdOwnedBy(o) { return this.bdLib.lists.filter(l => (l.by || '') === o && this.bdOwns(l)); },
+    bdSharedWithMe() { return this.isAdmin() ? [] : this.bdLib.lists.filter(l => !this.bdOwns(l) && this.bdVisible(l)).sort((a, b) => (a.by || '').localeCompare(b.by || '', 'fr') || a.name.localeCompare(b.name, 'fr')); },
+    bdShareLabel(l) { return l.shareAll ? '🌐 Tous' : ((l.sharedWith || []).length ? '👥 ' + l.sharedWith.length : ''); },
+    bdSpaces() {
+      const me = this.bdUser(); if (!this.isAdmin()) return me ? [{ o:me }] : [];
+      const set = new Set([me]); this.bdLib.lists.forEach(l => set.add(l.by || '')); this.bdLib.folders.forEach(f => set.add(f.o));
+      return [...set].sort((a, b) => a === me ? -1 : b === me ? 1 : a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, 'fr')).map(o => ({ o }));
+    },
+    // --- Synchro Firestore : « roster_<id> » par liste ; « roster-folders_<compte> » par compte pour ses dossiers (« roster-folders » = ancien dossier global) ---
+    bdFromDoc(d) {
+      try {
+        let snap = null; try { snap = d.snap ? JSON.parse(d.snap) : null; } catch (e) {}
+        return { id:d.id, name:d.name || 'Liste', system:d.system, faction:d.faction || '', pts:d.pts || 0, folder:d.folder || '', date:d.date || '', by:d.by || '', data:JSON.parse(d.json),
+          shareAll:!!d.shareAll, sharedWith:Array.isArray(d.sharedWith) ? d.sharedWith : [], snap, cl:1 };
+      } catch (e) { return null; }
+    },
     bdCloudPush(l) {
       const col = CLOUDDATA.col(); if (!col) return;
-      col.doc('roster_' + l.id).set({ id:l.id, name:l.name, system:l.system, faction:l.faction, pts:l.pts, folder:l.folder || '', date:l.date, by:l.by || this.bdUser(), json:JSON.stringify(l.data) })
+      col.doc('roster_' + l.id).set({ id:l.id, name:l.name, system:l.system, faction:l.faction, pts:l.pts, folder:l.folder || '', date:l.date, by:l.by || this.bdUser(), json:JSON.stringify(l.data),
+        shareAll:!!l.shareAll, sharedWith:l.sharedWith || [], snap:l.snap ? JSON.stringify(l.snap) : '' })
         .then(() => { l.cl = 1; this.bdLibSave(); })
         .catch(e => { console.warn('Firestore : liste', e); this.bdFlash('⚠ Firestore : enregistrement impossible (vérifier les règles)'); });
     },
-    bdFoldersPush() { const col = CLOUDDATA.col(); if (col) col.doc('roster-folders').set({ names:this.bdLib.folders }).catch(e => console.warn('Firestore : dossiers', e)); },
+    bdFoldersPush(o) {
+      const col = CLOUDDATA.col(); if (!col) return;
+      col.doc(o ? 'roster-folders_' + o : 'roster-folders').set({ names:this.bdLib.folders.filter(f => f.o === o).map(f => f.n), owner:o }).catch(e => console.warn('Firestore : dossiers', e));
+    },
+    bdFoldersRebuild() {
+      const F = []; (this._bdFLeg || []).forEach(n => F.push({ o:'', n }));
+      Object.entries(this._bdFOwn || {}).forEach(([o, ns]) => (ns || []).forEach(n => F.push({ o, n })));
+      this.bdLib.folders = F; this.bdLibSave();
+    },
     bdCloudStart() {
       try {
         const col = CLOUDDATA.col(); if (!col || this._bdUnsub) return;
@@ -3495,38 +3620,113 @@ function warRoomApp() {
           this.bdLib.lists = remote.concat(pending); this.bdLibSave();   // une liste synchronisée puis absente du cloud a été supprimée ailleurs
           if (this.bd.libId && !this.bdLib.lists.some(l => l.id === this.bd.libId)) this.bd.libId = '';
         }, e => { console.warn('Firestore : listes', e); this.bdFlash('⚠ Listes : Firestore inaccessible (règles ?)'); });
-        col.doc('roster-folders').onSnapshot(d => { if (d.exists) { this.bdLib.folders = d.data().names || []; this.bdLibSave(); } }, e => console.warn('Firestore : dossiers', e));
+        col.where(FP, '>=', 'roster-folders_').where(FP, '<', 'roster-folders_\uf8ff').onSnapshot(snap => {
+          const m = {}; snap.docs.forEach(d => { m[d.id.slice('roster-folders_'.length)] = d.data().names || []; });
+          this._bdFOwn = m; this.bdFoldersRebuild();
+        }, e => console.warn('Firestore : dossiers', e));
+        col.doc('roster-folders').onSnapshot(d => { this._bdFLeg = d.exists ? (d.data().names || []) : []; this.bdFoldersRebuild(); }, e => console.warn('Firestore : dossiers', e));
       } catch (e) { console.warn(e); }
     },
     bdSaveList() {
-      const data = JSON.parse(JSON.stringify(this.bd)), L = this.bdLib.lists, ex = L.find(x => x.id === this.bd.libId);
-      const meta = { name:this.bd.name || 'Liste sans nom', system:this.gameSystem, faction:this.bd.f, pts:this.bdTotal(), date:new Date().toISOString(), data };
+      const data = JSON.parse(JSON.stringify(this.bd)), L = this.bdLib.lists; let ex = L.find(x => x.id === this.bd.libId);
+      if (ex && !this.bdOwns(ex)) { ex = null; this.bd.libId = ''; }   // liste d'un autre compte : on enregistre une copie à soi, jamais l'original
+      let snap = null; try { snap = JSON.parse(JSON.stringify({ title:this.bdTitle(), faction:this.bd.f, force:(this.bdRule() ? this.bdRule().l + ' · ' + this.bdRule().pts + ' pts' : ''), limit:this.bdLimit(), total:this.bdTotal(), dets:this.bd.dets.map(d => d.n), lines:this.bdLines() })); } catch (e) {}
+      const meta = { name:this.bd.name || 'Liste sans nom', system:this.gameSystem, faction:this.bd.f, pts:this.bdTotal(), date:new Date().toISOString(), data, snap };
       let l = ex;
-      if (ex) Object.assign(ex, meta); else { this.bd.libId = 'l' + Date.now().toString(36); data.libId = this.bd.libId; l = Object.assign({ id:this.bd.libId, folder:'', by:this.bdUser() }, meta); L.push(l); }
+      if (ex) Object.assign(ex, meta); else { this.bd.libId = 'l' + Date.now().toString(36); data.libId = this.bd.libId; l = Object.assign({ id:this.bd.libId, folder:'', by:this.bdUser(), shareAll:false, sharedWith:[] }, meta); L.push(l); }
       this.bdSave(); this.bdLibSave(); this.bdCloudPush(l); this.bdFlash(ex ? '✓ Liste mise à jour' : '✓ Liste enregistrée');
     },
     bdNew() { this.bd = { f:this.bd.f, q:'', name:'', limit:2000, size:this.bd.size, dets:[], items:[], libId:'', cat:'', afford:false, sort:'az', group:this.bd.group || 'role' }; this.bdSel = ''; this.bdPv = ''; this.bdSave(); },
-    bdOpenList(id) { const l = this.bdLib.lists.find(x => x.id === id); if (!l) return; this.gameSystem = l.system; this.$nextTick(() => { this.bd = Object.assign({ cat:'', afford:false, sort:'az', group:'role' }, JSON.parse(JSON.stringify(l.data)), { libId:id }); this.bdSel = ''; this.bdPv = ''; this.bdSave(); this.bdLibOpen = false; }); },
-    bdMoveList(id, f) { const l = this.bdLib.lists.find(x => x.id === id); if (l) { l.folder = f; this.bdLibSave(); this.bdCloudPush(l); } },
-    bdDupList(id) { const l = this.bdLib.lists.find(x => x.id === id); if (!l) return; const c = JSON.parse(JSON.stringify(l)); c.id = 'l' + Date.now().toString(36); c.name += ' (copie)'; c.data.name = c.name; c.data.libId = c.id; c.cl = 0; c.by = this.bdUser(); this.bdLib.lists.push(c); this.bdLibSave(); this.bdCloudPush(c); },
+    bdOpenList(id) {
+      const l = this.bdLib.lists.find(x => x.id === id); if (!l || !this.bdVisible(l)) return;
+      if (!this.bdOwns(l)) return this.bdOpenView(id);   // liste d'un autre : consultation en pop-up uniquement
+      this.gameSystem = l.system; this.$nextTick(() => { this.bd = Object.assign({ cat:'', afford:false, sort:'az', group:'role' }, JSON.parse(JSON.stringify(l.data)), { libId:id }); this.bdSel = ''; this.bdPv = ''; this.bdSave(); this.bdLibOpen = false; });
+    },
+    bdMoveList(id, f) { const l = this.bdLib.lists.find(x => x.id === id); if (l && this.bdOwns(l) && this.canEdit()) { l.folder = f; this.bdLibSave(); this.bdCloudPush(l); } },
+    bdDupList(id) {
+      const l = this.bdLib.lists.find(x => x.id === id); if (!l || !this.bdVisible(l)) return;
+      const c = JSON.parse(JSON.stringify(l)); c.id = 'l' + Date.now().toString(36); c.name += ' (copie)'; c.data.name = c.name; c.data.libId = c.id; c.cl = 0;
+      if (c.snap && c.snap.title) c.snap.title = c.snap.title.replace(l.name, c.name);
+      if ((l.by || '') !== this.bdUser()) c.folder = '';
+      c.by = this.bdUser(); c.shareAll = false; c.sharedWith = [];
+      this.bdLib.lists.push(c); this.bdLibSave(); this.bdCloudPush(c); this.bdFlash('✓ Copie ajoutée à vos listes');
+    },
     bdDelList(id) {
-      const l = this.bdLib.lists.find(x => x.id === id); if (!l || !confirm('Supprimer « ' + l.name + ' » ?')) return;
+      const l = this.bdLib.lists.find(x => x.id === id); if (!l || !this.bdOwns(l) || !this.canDelete() || !confirm('Supprimer « ' + l.name + ' » ?')) return;
       this.bdLib.lists = this.bdLib.lists.filter(x => x.id !== id); if (this.bd.libId === id) this.bd.libId = ''; this.bdLibSave();
       const col = CLOUDDATA.col(); if (col) col.doc('roster_' + id).delete().catch(e => console.warn('Firestore : suppression', e));
     },
-    bdAddFolder() { const n = (prompt('Nom du dossier') || '').trim(); if (n && !this.bdFolderNames().includes(n)) { this.bdLib.folders.push(n); this.bdLibSave(); this.bdFoldersPush(); } },
-    bdRenFolder(f) {
-      const n = (prompt('Renommer le dossier', f) || '').trim(); if (!n || n === f || this.bdFolderNames().includes(n)) return;
-      this.bdLib.folders = this.bdFolderNames().map(x => x === f ? n : x); this.bdFoldersPush();
-      this.bdLib.lists.forEach(l => { if (l.folder === f) { l.folder = n; this.bdCloudPush(l); } }); this.bdLibSave();
+    // --- Dossiers (par propriétaire) ---
+    bdAddFolder(o) { if (!this.bdOwnsSpace(o) || !this.canEdit()) return; const n = (prompt('Nom du dossier') || '').trim(); if (n && !this.bdFolderNames(o).includes(n)) { this.bdLib.folders.push({ o, n }); this.bdLibSave(); this.bdFoldersPush(o); } },
+    bdRenFolder(o, f) {
+      if (!this.bdOwnsSpace(o) || !this.canEdit()) return;
+      const n = (prompt('Renommer le dossier', f) || '').trim(); if (!n || n === f || this.bdFolderNames(o).includes(n)) return;
+      this.bdLib.folders = this.bdLib.folders.filter(x => !(x.o === o && x.n === f)).concat([{ o, n }]); this.bdFoldersPush(o);
+      this.bdLib.lists.forEach(l => { if ((l.by || '') === o && l.folder === f) { l.folder = n; this.bdCloudPush(l); } }); this.bdLibSave();
     },
-    bdDelFolder(f) {
-      if (!confirm('Supprimer le dossier « ' + f + ' » ? Les listes qu\'il contient sont conservées, hors dossier.')) return;
-      this.bdLib.folders = this.bdFolderNames().filter(x => x !== f); this.bdFoldersPush();
-      this.bdLib.lists.forEach(l => { if (l.folder === f) { l.folder = ''; this.bdCloudPush(l); } }); this.bdLibSave();
+    bdDelFolder(o, f) {
+      if (!this.bdOwnsSpace(o) || !this.canDelete() || !confirm('Supprimer le dossier « ' + f + ' » ? Les listes qu\'il contient sont conservées, hors dossier.')) return;
+      this.bdLib.folders = this.bdLib.folders.filter(x => !(x.o === o && x.n === f)); this.bdFoldersPush(o);
+      this.bdLib.lists.forEach(l => { if ((l.by || '') === o && l.folder === f) { l.folder = ''; this.bdCloudPush(l); } }); this.bdLibSave();
     },
-    bdFolderNames() { return [...new Set(this.bdLib.folders.concat(this.bdLib.lists.map(l => l.folder).filter(Boolean)))].sort((a, b) => a.localeCompare(b, 'fr')); },
-    bdLibGroups() { const g = [{ name:'', items:[] }].concat(this.bdFolderNames().map(n => ({ name:n, items:[] }))); this.bdLib.lists.forEach(l => { (g.find(x => x.name === l.folder) || g[0]).items.push(l); }); return g.filter(x => x.name || x.items.length); },
+    bdFolderNames(o) { return [...new Set(this.bdLib.folders.filter(f => f.o === o).map(f => f.n).concat(this.bdLib.lists.filter(l => (l.by || '') === o).map(l => l.folder).filter(Boolean)))].sort((a, b) => a.localeCompare(b, 'fr')); },
+    bdLibGroups(o) { const g = [{ name:'', items:[] }].concat(this.bdFolderNames(o).map(n => ({ name:n, items:[] }))); this.bdLib.lists.filter(l => (l.by || '') === o && this.bdOwns(l)).forEach(l => { (g.find(x => x.name === l.folder) || g[0]).items.push(l); }); return g.filter(x => x.name || x.items.length); },
+    // --- Partage : privé / membres précis / tout le monde (toujours en lecture seule pour les destinataires) ---
+    async bdLoadMembers(exclude) {
+      let names = [];
+      try {
+        if (this.isAdmin()) names = (this.users || []).filter(u => u.active !== false).map(u => u.username);
+        else { const col = USERS.col(); if (col) { const snap = await col.get(); names = snap.docs.filter(d => d.data().active !== false).map(d => d.id); } }
+      } catch (e) { console.warn('Membres illisibles', e); }
+      this.bdMembers = [...new Set(names.concat(this.bdShare ? this.bdShare.users : []))].filter(n => n && n !== exclude && n !== ADMIN_USER).sort((a, b) => a.localeCompare(b, 'fr'));
+    },
+    bdOpenShare(id) {
+      const l = this.bdLib.lists.find(x => x.id === id); if (!l || !this.bdOwns(l)) return;
+      this.bdShare = { id, title:l.name + ' — ' + l.faction, mode:l.shareAll ? 'all' : ((l.sharedWith || []).length ? 'users' : 'none'), users:[...(l.sharedWith || [])], newName:'', owner:l.by || '' };
+      this.bdLoadMembers(l.by || this.bdUser());
+    },
+    bdShareToggle(n) { const u = this.bdShare.users, i = u.indexOf(n); if (i >= 0) u.splice(i, 1); else u.push(n); },
+    bdShareAddName() { const n = USERS.norm(this.bdShare.newName); this.bdShare.newName = ''; if (!n || n === this.bdShare.owner) return; if (!this.bdMembers.includes(n)) this.bdMembers.push(n); if (!this.bdShare.users.includes(n)) this.bdShare.users.push(n); },
+    bdOwnerChoices() { return [...new Set([this.bdUser()].concat((this.users || []).map(u => u.username), this.bdLib.lists.map(l => l.by || ''), this.bdShare ? [this.bdShare.owner] : []))]; },
+    bdShareApply() {
+      const sh = this.bdShare, l = sh && this.bdLib.lists.find(x => x.id === sh.id); if (!l || !this.bdOwns(l)) { this.bdShare = null; return; }
+      l.shareAll = sh.mode === 'all'; l.sharedWith = sh.mode === 'users' ? sh.users.filter(u => u !== sh.owner) : [];
+      if (this.isAdmin() && sh.owner !== (l.by || '')) { l.by = sh.owner; l.folder = ''; l.sharedWith = l.sharedWith.filter(u => u !== l.by); }   // transfert de propriété (admin)
+      this.bdLibSave(); this.bdCloudPush(l); this.bdShare = null; this.bdFlash('✓ Partage mis à jour');
+    },
+    // --- Pop-up de consultation (lecture seule) : on affiche l'instantané enregistré avec la liste ---
+    bdSnapOf(l) {
+      const d = l.data || {}, it = d.items || [], R = l.system === '40k' ? (this.bdSizes[d.size] || null) : null;
+      const detN = ((l.snap && l.snap.dets) || (d.dets || []).map(x => x.n));
+      const enName = x => { const k = String(x.en || ''); return k.includes('|') ? k.split('|').slice(1).join('|') : k; };
+      let lines;
+      if (l.snap && Array.isArray(l.snap.lines)) lines = l.snap.lines;
+      else {
+        const ids = new Set(it.map(x => String(x.uid))), ln = x => ({ n:x.n, e:x.en ? enName(x) : '', ec:0, p:+x.pts || 0, i:0 });
+        lines = [{ h:'UNITÉS' }];
+        it.filter(x => !x.att || !ids.has(String(x.att))).forEach(h => { lines.push(ln(h)); it.filter(a => a !== h && String(a.att) === String(h.uid)).forEach(a => lines.push(Object.assign(ln(a), { i:1 }))); });
+      }
+      const total = (l.snap && l.snap.total != null) ? l.snap.total : (+l.pts || 0);
+      return Object.assign({}, l.snap || {}, {
+        title: (l.snap && l.snap.title) || (l.name + ' — ' + l.faction + ' (' + l.pts + ' pts)'),
+        faction: (l.snap && l.snap.faction) || l.faction || '',
+        force: (l.snap && l.snap.force != null) ? l.snap.force : (R ? R.l + ' · ' + R.pts + ' pts' : ''),
+        limit: (l.snap && l.snap.limit) || (R ? R.pts : (+d.limit || 0)),
+        total, dets: detN, lines });
+    },
+    bdOpenView(id) {
+      const l = this.bdLib.lists.find(x => x.id === id); if (!l || !this.bdVisible(l)) return;
+      this.bdView = { id, snap:this.bdSnapOf(l), by:l.by, scope:l.shareAll ? 'partagée avec tout le monde' : 'partagée avec vous' };
+    },
+    bdViewCopy() {
+      const sn = this.bdView.snap, L = [sn.title, ''];
+      L.push('Faction : ' + (sn.faction || '—')); if (sn.force) L.push('Force : ' + sn.force);
+      L.push('Détachement(s) : ' + ((sn.dets && sn.dets.length) ? sn.dets.join(' + ') : 'Aucun'), 'Total : ' + sn.total + (sn.limit ? ' / ' + sn.limit : '') + ' pts', '');
+      sn.lines.forEach(l => { if (l.h) { if (L[L.length - 1] !== '') L.push(''); L.push(l.h); } else L.push((l.i ? '  + ' : '') + l.n + ' (' + l.p + ' pts)' + (l.e ? ' — ' + l.e : '')); });
+      const t = L.join('\n').trim();
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).catch(() => { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e) {} a.remove(); });
+      this.bdCopied = true; setTimeout(() => this.bdCopied = false, 1500);
+    },
     bdCopy() { const t = this.bdText(); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).catch(() => { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e) {} a.remove(); }); this.bdCopied = true; setTimeout(() => this.bdCopied = false, 1500); },
     bdToAnalyse() { this.rawList = this.bdText(); this.mode = 'analyse'; },
     cxInSys(id) { return id === this.gameSystem || String(id).startsWith(this.gameSystem + ':'); },
