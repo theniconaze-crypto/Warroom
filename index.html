@@ -2170,6 +2170,9 @@ const WAHA = (() => {
   const CAL = { kK:400, kL:40, kD:80, kOC:60, thAC:2.0, thAH:5.5, thML:3.5, thTG:11, thSC:6, covMin:0.4, roleMin:1.3, roleMax:2 };
   const BM = { H:{T:9,sv:3,W:12,inv:0,kw:['vehicle','monster'],blast:1}, E:{T:4,sv:3,W:2,inv:0,kw:['infantry'],blast:1}, Ho:{T:3,sv:5,W:1,inv:0,kw:['infantry'],blast:1.3} };
   const strip = s => String(s||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+  // Nettoyage des textes de règles avant lecture par les parseurs : balises, entités HTML, apostrophes / tirets typographiques, espaces insécables, minuscules
+  const clean = t => String(t||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;|\u00a0|\u202f/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')
+    .replace(/&#0?39;|&rsquo;|&lsquo;|[\u2018\u2019]/g,"'").replace(/[\u2010-\u2015\u2212]/g,'-').replace(/\s+/g,' ').trim().toLowerCase();
   // Texte lisible (conserve les paragraphes / puces) pour l'affichage du mode CODEX
   const txt = s => String(s||'').replace(/<br\s*\/?>/gi,'\n').replace(/<\/(p|div|li|tr|h\d)>/gi,'\n').replace(/<li[^>]*>/gi,'• ').replace(/<[^>]*>/g,' ')
     .replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#0?39;/g,"'").replace(/&amp;/g,'&')
@@ -2212,13 +2215,18 @@ const WAHA = (() => {
   // Détection des bonus offensifs dans un texte de règle : relances, +1 touche/blessure/force/dégât, PA, blessures dévastatrices, anti-X, jumelé, critiques...
   // Les conditions de cible (INFANTRY / VEHICLE / MONSTER…) sont mémorisées par bonus dans e.cnd : le bonus ne s'applique qu'aux cibles correspondantes.
   const flagsOf = t => {
-    t = String(t||'').toLowerCase(); const e = {}, has = r => r.test(t); let m;
+    t = clean(t); const e = {}, has = r => r.test(t); let m;
     if (has(/re-?roll[^.]{0,40}hit rolls?/) || has(/hit rolls?[^.]{0,30}re-?roll/)) e.rrH = has(/re-?roll[^.]{0,40}hit rolls? of (?:a (?:natural |unmodified )?)?1\b|hit rolls? of (?:a (?:natural |unmodified )?)?1[^.]{0,20}re-?roll/) ? 1 : 2;
     if (has(/re-?roll[^.]{0,40}wound rolls?/) || has(/wound rolls?[^.]{0,30}re-?roll/)) e.rrW = has(/re-?roll[^.]{0,40}wound rolls? of (?:a (?:natural |unmodified )?)?1\b|wound rolls? of (?:a (?:natural |unmodified )?)?1[^.]{0,20}re-?roll/) ? 1 : 2;
     if (e.rrH === 2 && has(/re-?roll one (?:hit|wound|damage)/)) e.rrH = 1;
     if (e.rrW === 2 && has(/re-?roll one (?:hit|wound|damage)/)) e.rrW = 1;
     if (has(/add 1 to (?:the )?hit rolls?|\+1 to hit|\+1 (?:ws|bs)\b|improve (?:the )?(?:ballistic|weapon) skill[^.]{0,30}by 1/)) e.hit1 = 1;
-    if (has(/add 1 to (?:the )?wound rolls?|\+1 to wound/)) e.wnd1 = 1;
+    if (has(/add 1 to (?:the )?wound rolls?|\+1 to wound|add 1 to (?:the )?hit rolls?[^.]{0,25}\band\b[^.]{0,20}wound rolls?/)) e.wnd1 = 1;
+    if (has(/\+1 (?:to )?ap\b|\bap\s*\+1\b|have \+1 armou?r penetration/)) e.ap = 1;
+    if (has(/\+1 (?:to )?(?:the )?damage\b(?! roll)|have \+1 damage\b/)) e.d1 = 1;
+    if (has(/\+1 (?:to )?(?:the )?strength\b|have \+1 strength\b/)) e.s1 = 1;
+    const im = t.match(/improve (?:the )?([a-z ,&]{3,90}?) characteristics?[^.]{0,110}?by 1\b/);   // « improve the Strength and Armour Penetration characteristics of … by 1 »
+    if (im) { const L = im[1]; if (/strength/.test(L)) e.s1 = 1; if (/armou?r penetration|\bap\b/.test(L)) e.ap = 1; if (/ballistic skill|weapon skill/.test(L)) e.hit1 = 1; if (/damage/.test(L)) e.d1 = 1; }
     if (has(/improve (?:the )?(?:armou?r penetration|ap)[^.]{0,40}by 1/)) e.ap = 1;
     if (has(/add 1 to the damage characteristic|damage characteristic[^.]{0,30}(?:is )?(?:increased|improved) by 1/)) e.d1 = 1;
     if (has(/add 1 to the strength characteristic|strength characteristic[^.]{0,30}(?:is )?increased by 1/)) e.s1 = 1;
@@ -2232,6 +2240,9 @@ const WAHA = (() => {
     if (Object.keys(an).length) e.an = an;
     const keys = Object.keys(e);
     if (keys.length) { const c = tgtCond(t); if (c.length) { e.cnd = {}; keys.forEach(k => { e.cnd[k] = c; }); } }
+    // Conditions de cible entre crochets : « [Lethal Hits: Character/Monster/Vehicle] » -> bonus limité à ces cibles
+    const BK = { 'lethal hits':'lh', 'devastating wounds':'dw', 'sustained hits':'sh' }, br = /\[(lethal hits|devastating wounds|sustained hits)[^\]:]*:\s*([^\]]+)\]/g;
+    while ((m = br.exec(t))) { const k = BK[m[1]]; if (!e[k]) continue; const c = KWS.filter(w => new RegExp('\\b' + w + 's?\\b').test(m[2])); if (c.length) { e.cnd = e.cnd || {}; e.cnd[k] = c; } }
     return e;
   };
   // Effets d'un bonus qui s'appliquent réellement à une cible donnée b (mots-clés) : retire les bonus conditionnés à un autre type de cible
@@ -2243,17 +2254,18 @@ const WAHA = (() => {
   };
   // Effets DÉFENSIFS d'un texte de règle (détachement, règle d'armée, stratagème) : FNP, invulnérable, -1 pour toucher/blesser, -1 aux dégâts
   const defFlags = t => {
-    t = String(t||'').toLowerCase(); const o = {}; let m;
+    t = clean(t); const o = {}; let m;
     if ((m = t.match(/feel no pain\s*(\d)\+/) || t.match(/(\d)\+\s*feel no pain/))) o.fnp = +m[1];
     if ((m = t.match(/(\d)\+\s*invulnerable save/) || t.match(/invulnerable save of (\d)\+/))) o.inv = +m[1];
-    if (/subtract 1 from the hit roll/.test(t) && /(attack|enemy|target)/.test(t)) o.hitm = 1;
-    if (/subtract 1 from the wound roll/.test(t) && /(attack|enemy|target)/.test(t)) o.wndm = 1;
-    if (/subtract 1 from the damage characteristic/.test(t)) o.dr = 1;
+    if ((/subtract 1 from the hit roll/.test(t) || /-1 to (?:the )?hit rolls?/.test(t)) && /(attack|enemy|target)/.test(t)) o.hitm = 1;
+    if ((/subtract 1 from the wound roll/.test(t) || /-1 to (?:the )?wound rolls?/.test(t)) && /(attack|enemy|target)/.test(t)) o.wndm = 1;
+    if (/subtract 1 from the damage characteristic/.test(t) || /(?:target|targeting)[^.]{0,60}(?:have|has)\s*-1 (?:to )?damage\b/.test(t)) o.dr = 1;
+    if ((/worsen the (?:armou?r penetration|ap)[^.]{0,80}by 1/.test(t) && /(attack|enemy|target)/.test(t)) || /(?:target|targeting|made against)[^.]{0,60}(?:have|has)\s*-1 ap\b/.test(t) || /(?:worsen|reduce)s? (?:the )?ap\b[^.]{0,40}by 1/.test(t)) o.apw = 1;
     return o;
   };
   // Ce qu'une aptitude de FICHE accorde à l'unité elle-même (FNP, invulnérable, -1 dégât) — lu dans le TEXTE de l'aptitude, pas seulement dans son nom
   const selfDef = (t, isFac, name) => {
-    t = String(t||'').toLowerCase(); const o = {};
+    t = clean(t); const o = {};
     if (/within\s*\d+/.test(t) && /(friendly|other|nearby)/.test(t) && !/\bthis (unit|model)\b/.test(t)) return o;       // aura : traitée comme règle pondérée
     if (isFac && !/(resilien|feel no pain|disgust)/.test(String(name||'').toLowerCase()) && !/\b(all|every|each)\b[^.]{0,80}\bfeel no pain/.test(t)) return o;
     let m = t.match(/feel no pain\s*(\d)\+(?![^.]{0,25}mortal)/) || t.match(/(\d)\+\s*feel no pain/) || t.match(/roll (?:one|a) d6[^.]{0,40}?(\d)\+[^.]{0,40}?(?:not lost|ignore)/);
@@ -2303,7 +2315,7 @@ const WAHA = (() => {
     T('datasheets_abilities.csv').forEach(r => {
       const u = U[r.datasheet_id]; if (!u) return;
       const a = r.ability_id && ab[r.ability_id], n = (a ? a.n : r.name) || '';
-      const dsc = ((a && a.d) || strip(r.description) || '').slice(0, 900);
+      const dsc = ((a && a.d) || strip(r.description) || '').slice(0, 1600);
       u.ab.push(norm(n));
       if (/faction/i.test(r.type || '')) { if (u.f && n) { const L = FA[u.f] = FA[u.f] || []; if (!L.some(x => x.n === n)) L.push({ n, d:dsc, dx:(a && a.x) || txt(r.description) || dsc }); } }
       else if (n && !u.abx.some(x => x.n === n)) u.abx.push({ n, d:dsc });
@@ -2314,9 +2326,9 @@ const WAHA = (() => {
     T('datasheets_leader.csv').forEach(r => { const u = U[r.leader_id]; if (u) u.leads.push(r.attached_id); });
     const D = {}, cut = (s,n) => strip(s).slice(0,n);
     T('detachments.csv').forEach(r => D[r.id] = { id:r.id, n:r.name, nl:norm(r.name), f:fac[r.faction_id]||'', fd:r.force_disposition||'', dp:r.dp||'', st:[], ab:[], en:[] });
-    T('stratagems.csv').forEach(r => { const d = D[r.detachment_id]; if (d) d.st.push({ n:r.name, cp:r.cp_cost, turn:r.turn, ph:r.phase, d:cut(r.description,900) }); });
-    T('detachment_abilities.csv').forEach(r => { const d = D[r.detachment_id]; if (d) d.ab.push({ n:r.name, d:cut(r.description,1200) }); });
-    T('enhancements.csv').forEach(r => { const d = D[r.detachment_id]; if (d) d.en.push({ n:r.name, c:r.cost, d:cut(r.description,400) }); });
+    T('stratagems.csv').forEach(r => { const d = D[r.detachment_id]; if (d) d.st.push({ n:r.name, cp:r.cp_cost, turn:r.turn, ph:r.phase, d:cut(r.description,2500) }); });
+    T('detachment_abilities.csv').forEach(r => { const d = D[r.detachment_id]; if (d) d.ab.push({ n:r.name, d:cut(r.description,2500) }); });
+    T('enhancements.csv').forEach(r => { const d = D[r.detachment_id]; if (d) d.en.push({ n:r.name, c:r.cost, d:cut(r.description,900) }); });
     // --- Données d'affichage (mode CODEX) : profils complets, textes intégraux ---
     const XU = id => U[id] && U[id].x, seen = new Set(), once = k => seen.has(k) ? false : (seen.add(k), true);
     T('datasheets.csv').forEach(r => { if (U[r.id]) U[r.id].x = { lg:txt(r.legend), lo:txt(r.loadout), tr:txt(r.transport), lh:txt(r.leader_head), lf:txt(r.leader_footer), dw:r.damaged_w||'', dd:txt(r.damaged_description), m:[], w:[], a:[], k:[], c:[], o:[], uc:[] }; });
@@ -2567,11 +2579,15 @@ const WAHA = (() => {
       dets: dets.map(x => ({ n: x.n, ab: x.ab.map(a => ({ n: a.n, t: cut2(a.d, 240), s: stt(a.d) })),
         st: x.st.map(q => ({ n: q.n, cp: q.cp, t: cut2(effectOf(q.d), 240), s: stt(effectOf(q.d)) })),
         en: x.en.map(e => ({ n: e.n, t: cut2(e.d, 200), s: stt(e.d), own: nr.includes(' ' + norm(e.n) + ' ') })) })) };
-    out.info = { declared: FD.hasDecl, fa: faL.length, faOn: faL.filter(a => on(flagsOf(a.d)) || Object.keys(defFlags(a.d)).length).length,
-      dets: dets.map(x => ({ n: x.n, ab: x.ab.length, abOn: x.ab.filter(a => on(flagsOf(a.d)) || Object.keys(defFlags(a.d)).length).length,
-        st: x.st.length, stOn: x.st.filter(s => on(flagsOf(effectOf(s.d))) || Object.keys(defFlags(effectOf(s.d))).length).length,
-        miss: [...x.ab.filter(a => !(on(flagsOf(a.d)) || Object.keys(defFlags(a.d)).length)).map(a => a.n), ...x.st.filter(s => !(on(flagsOf(effectOf(s.d))) || Object.keys(defFlags(effectOf(s.d))).length)).map(s => s.n)].slice(0, 5) })),
-      faMiss: faL.filter(a => !(on(flagsOf(a.d)) || Object.keys(defFlags(a.d)).length)).map(a => a.n).slice(0, 4) };
+    const hasFx = t => on(flagsOf(t)) || Object.keys(defFlags(t)).length > 0, empty = t => strip(t).length < 15;
+    const kind = (t, n) => empty(t) ? 'e' : (hasFx(t) ? 'ok' : 'q');
+    out.info = { declared: FD.hasDecl, fa: faL.length, faOn: faL.filter(a => hasFx(a.d)).length,
+      dets: dets.map(x => { const R = [...x.ab.map(a => ({ n:a.n, k:kind(a.d), s:0 })), ...x.st.map(s => ({ n:s.n, k:kind(effectOf(s.d) || s.d), s:1 }))];
+        return { n: x.n, ab: x.ab.length, abOn: R.filter(r => !r.s && r.k === 'ok').length, st: x.st.length, stOn: R.filter(r => r.s && r.k === 'ok').length,
+          ql: R.filter(r => r.k === 'q').length, qlNames: R.filter(r => r.k === 'q').map(r => r.n).slice(0, 4),
+          miss: R.filter(r => r.k === 'e').map(r => r.n).slice(0, 5) }; }),
+      faQl: faL.filter(a => !empty(a.d) && !hasFx(a.d)).map(a => a.n).slice(0, 4),
+      faMiss: faL.filter(a => empty(a.d)).map(a => a.n).slice(0, 4) };
     return out;
   }
 
@@ -2588,6 +2604,7 @@ const WAHA = (() => {
         if (o.hitm) f.hitm = .82;
         if (o.wndm) f.wndm = .82;
         if (o.dr) f.dr = .75;
+        if (o.apw) f.apw = .9;
         return f;
       };
       const add = (f, wt) => { for (const k in f) if (f[k] < 1 - 1e-6 && (!eff[k] || (1 - f[k]) * wt > (1 - eff[k].f) * eff[k].w)) eff[k] = { f: f[k], w: wt }; };
@@ -3291,10 +3308,14 @@ function warRoomApp() {
     bdPvUnit() { return this.bdUnits().find(u => String(u.id) === String(this.bdPv)) || { opts:[], cat:'' }; },
     bdCatLabel(c) {
       const M = { 'Epic Hero':'Héros épique', 'Characters':'Personnage', 'Battleline':'Ligne', 'Dedicated Transports':'Transport dédié', 'Infantry':'Infanterie', 'Mounted':'Monté',
-        'Beast':'Bête', 'Beasts':'Bête', 'Monster':'Monstre', 'Vehicle':'Véhicule', 'Fortification':'Fortification', 'Other':'Autre' };
+        'Beast':'Bête', 'Beasts':'Bête', 'Monster':'Monstre', 'Vehicle':'Véhicule', 'Fortification':'Fortification', 'Other':'Autre', 'Attached':'Unités attachées' };
       return M[c] || c || '';
     },
     bdCatRank(c) { const ord = ['Epic Hero','Characters','Héros','Battleline','Dedicated Transports','Infantry','Mounted','Beast','Beasts','Monster','Monstres','Vehicle','Machines de guerre','Fortification','Unités']; const i = ord.indexOf(c); return i < 0 ? 99 : i; },
+    // Ordre d'assemblage : Epic Hero > Personnages > Unités attachées > Battleline > autres (par catégorie)
+    bdSecRank(c) { return c === 'Epic Hero' ? 0 : (c === 'Characters' || c === 'Héros') ? 1 : c === 'Attached' ? 2 : c === 'Battleline' ? 3 : 4 + this.bdCatRank(c); },
+    bdSecOf(it, hosts) { const c = it.cat; if (c === 'Epic Hero' || c === 'Characters' || c === 'Héros') return c; return hosts.has(String(it.uid)) ? 'Attached' : c; },
+    bdHostSet() { const ids = new Set(this.bd.items.map(x => String(x.uid))), h = new Set(); this.bd.items.forEach(x => { if (x.att && ids.has(String(x.att))) h.add(String(x.att)); }); return h; },
     bdMaxFor(cat) { const R = this.bdRule(); if (!R) return Infinity; return cat === 'Epic Hero' ? 1 : (['Battleline','Dedicated Transports'].includes(cat) ? R.ul * 2 : R.ul); },
     bdCount(id) { return this.bd.items.filter(x => String(x.id) === String(id)).length; },
     bdFull(u) { return !!u && u.id !== undefined && this.bdCount(u.id) >= this.bdMaxFor(u.cat); },
@@ -3358,13 +3379,16 @@ function warRoomApp() {
     bdArmyGroups() {
       const rows = this.bdRows();
       if (this.bd.group === 'order') return rows.length ? [{ cat:'', rows }] : [];
-      const g = []; let last = null;
-      rows.forEach(r => {
-        if (r.d && last) { last.rows.push(r); return; }
-        let gr = g.find(x => x.cat === r.it.cat); if (!gr) { gr = { cat:r.it.cat, rows:[] }; g.push(gr); }
-        gr.rows.push(r); last = gr;
+      const hosts = this.bdHostSet(), blocks = [];
+      rows.forEach(r => { if (r.d && blocks.length) blocks[blocks.length - 1].rows.push(r); else blocks.push({ it:r.it, rows:[r] }); });
+      const g = [];
+      blocks.forEach(bl => {
+        const k = this.bdSecOf(bl.it, hosts);
+        let gr = g.find(x => x.cat === k); if (!gr) { gr = { cat:k, rows:[], bl:[] }; g.push(gr); }
+        gr.bl.push(bl);
       });
-      return g.sort((a, b) => this.bdCatRank(a.cat) - this.bdCatRank(b.cat));
+      g.forEach(gr => { if (gr.cat === 'Attached') gr.bl.sort((x, y) => this.bdCatRank(x.it.cat) - this.bdCatRank(y.it.cat)); gr.bl.forEach(bl => bl.rows.forEach(r => gr.rows.push(r))); });
+      return g.sort((a, b) => this.bdSecRank(a.cat) - this.bdSecRank(b.cat));
     },
     bdAdd(u, o) { const uid = String(Date.now() + Math.random()); this.bd.items.push({ uid, id:u.id, n:u.n, cat:u.cat, lbl:o.lbl, pts:o.pts, att:'', en:'' }); this.bdSave(); this.bdSel = uid; this.bdPv = ''; },
     bdDup(it) { const c = Object.assign({}, it, { uid: String(Date.now() + Math.random()), att:'', en:'' }); this.bd.items.splice(this.bd.items.indexOf(it) + 1, 0, c); this.bdSave(); this.bdSel = c.uid; },
@@ -3382,12 +3406,16 @@ function warRoomApp() {
       return out;
     },
     bdLines() {
-      const R = this.bdRule(), L = [], ids = new Set(this.bd.items.map(x => String(x.uid)));
+      const R = this.bdRule(), L = [], ids = new Set(this.bd.items.map(x => String(x.uid))), hosts = this.bdHostSet();
       const line = (it, i) => { const e = this.bdEnhOf(it); return { n:it.n, e:e ? e.n : '', p:(+it.pts || 0) + (e ? e.c : 0), i }; };
       const top = this.bd.items.filter(x => !x.att || !ids.has(String(x.att))), cats = [];
-      top.forEach(x => { if (!cats.includes(x.cat)) cats.push(x.cat); });
-      cats.forEach(c => { L.push({ h:c.toUpperCase() }); top.filter(x => x.cat === c).forEach(h => { L.push(line(h, 0));
-        this.bd.items.filter(a => a !== h && String(a.att) === String(h.uid)).forEach(a => L.push(line(a, 1))); }); });
+      top.forEach(x => { const k = this.bdSecOf(x, hosts); if (!cats.includes(k)) cats.push(k); });
+      cats.sort((a, b) => this.bdSecRank(a) - this.bdSecRank(b));
+      cats.forEach(c => { L.push({ h:(c === 'Attached' ? 'Unités attachées' : c).toUpperCase() });
+        const hs = top.filter(x => this.bdSecOf(x, hosts) === c);
+        if (c === 'Attached') hs.sort((x, y) => this.bdCatRank(x.cat) - this.bdCatRank(y.cat));
+        hs.forEach(h => { L.push(line(h, 0));
+          this.bd.items.filter(a => a !== h && String(a.att) === String(h.uid)).forEach(a => L.push(line(a, 1))); }); });
       return L;
     },
     bdRule() { return this.gameSystem === '40k' ? this.bdSizes[this.bd.size] || this.bdSizes.strike : null; },
@@ -4456,9 +4484,9 @@ const regles = RULES.analyze(this.gameSystem, this.rawList, units, cats, dx, fac
         vu: is40k && dxOn ? units.filter(u => u.dx && Array.isArray(u.dx.mod) && u.dx.mod.length && Array.isArray(u.dx.wp)).map(u => ({ name: u.name, pts: u.pts, d: u.dx, n: u.dxN || 1, bf: u.dxBf, dfm: u.dxDef || 1 })) : [],
         rtxt: (() => {
           const ri = dx && dx.rinfo; if (!is40k || !dxOn || !ri) return '';
-          const dl = (ri.dets || []).map(x => `${x.n} : ${x.abOn}/${x.ab} aptitudes et ${x.stOn}/${x.st} stratagèmes exploitables` + (x.miss && x.miss.length ? ` (non lus : ${x.miss.join(', ')})` : ''));
-          return 'Règles lues : ' + (dl.length ? dl.join(' ; ') : 'aucun détachement reconnu') + ` · règle(s) d'armée exploitables : ${ri.faOn}/${ri.fa}` +
-            (ri.faMiss && ri.faMiss.length ? ` (non lues : ${ri.faMiss.join(', ')})` : '') + ` · FNP lue sur ${dx.nFnp} unité(s) · blessures mortelles lues sur ${dx.nMw} unité(s) · règles défensives appliquées à ${dx.nDef} unité(s).`;
+          const dl = (ri.dets || []).map(x => `${x.n} : ${x.abOn}/${x.ab} aptitudes et ${x.stOn}/${x.st} stratagèmes chiffrés dans le calcul` + (x.ql ? `, ${x.ql} autre(s) règle(s) lue(s) mais qualitative(s), sans effet chiffrable (${(x.qlNames || []).join(', ')}${x.ql > (x.qlNames || []).length ? '…' : ''})` : '') + (x.miss && x.miss.length ? ` ; texte vide dans les CSV : ${x.miss.join(', ')}` : ''));
+          return 'Règles lues : ' + (dl.length ? dl.join(' ; ') : 'aucun détachement reconnu') + ` · règle(s) d'armée chiffrées : ${ri.faOn}/${ri.fa}` +
+            (ri.faQl && ri.faQl.length ? ` (qualitatives : ${ri.faQl.join(', ')})` : '') + (ri.faMiss && ri.faMiss.length ? ` (texte vide : ${ri.faMiss.join(', ')})` : '') + ` · FNP lue sur ${dx.nFnp} unité(s) · blessures mortelles lues sur ${dx.nMw} unité(s) · règles défensives appliquées à ${dx.nDef} unité(s).`;
         })(),
         det: (regles.blocs || []).map(b => b.titre), detDetail,
         led: dx && dx.led ? dx.led : null,
