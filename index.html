@@ -94,7 +94,7 @@
   </header>
 
   <!-- ===================== MAIN ===================== -->
-  <main class="flex-1 max-w-6xl mx-auto w-full px-4 py-6 space-y-6">
+  <main class="flex-1 mx-auto w-full px-4 py-6 space-y-6" :class="mode==='builder' ? 'max-w-[1800px]' : 'max-w-6xl'">
 
     <!-- CONFIG -->
     <section class="bg-void-900 border border-void-700 rounded-xl p-5 space-y-5">
@@ -648,107 +648,421 @@
     </template>
 
     <!-- BUILDER -->
-    <section x-show="mode==='builder' && canBuilder()" x-cloak class="bg-void-900 border border-void-700 rounded-xl p-5 space-y-4">
-      <div class="flex flex-wrap items-center gap-2">
-        <h2 class="font-orbitron text-xs tracking-widest text-neon-cyan">🛠 BUILDER — <span x-text="gameSystem==='40k' ? 'WARHAMMER 40,000' : 'AGE OF SIGMAR'"></span></h2>
-        <select x-model="bd.f" @change="bdSave()" class="bg-void-800 border border-void-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-200 max-w-full">
-          <option value="">Choisir une faction…</option>
-          <template x-for="f in bdFactions()" :key="f"><option :value="f" x-text="f"></option></template>
-        </select>
-        <input x-model="bd.q" placeholder="Rechercher une unité…" class="flex-1 min-w-[160px] bg-void-800 border border-void-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-200 focus:border-neon-cyan/60">
+    <section x-show="mode==='builder' && canBuilder()" x-cloak class="space-y-3">
+
+      <!-- Barre d'outils -->
+      <div class="bg-void-900 border border-void-700 rounded-xl p-3 space-y-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="font-orbitron text-xs tracking-widest text-neon-cyan mr-1">🛠 BUILDER · <span x-text="gameSystem==='40k' ? '40K' : 'AOS'"></span></h2>
+          <select x-model="bd.f" @change="bd.cat=''; bdPv=''; bdSave()" class="bg-void-800 border border-void-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-200 max-w-full focus:border-neon-cyan/60">
+            <option value="">Choisir une faction…</option>
+            <template x-for="f in bdFactions()" :key="f"><option :value="f" x-text="f"></option></template>
+          </select>
+          <input x-model="bd.name" @input="bdSave()" placeholder="Nom de la liste" class="flex-1 min-w-[140px] bg-void-800 border border-void-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-200 focus:border-neon-cyan/60">
+          <select x-show="gameSystem==='40k'" x-model="bd.size" @change="bdSave()" class="bg-void-800 border border-void-700 rounded-lg px-2 py-2 text-xs font-mono text-slate-200">
+            <template x-for="(v,k) in bdSizes" :key="k"><option :value="k" x-text="v.l + ' · ' + v.pts + ' pts'"></option></template>
+          </select>
+          <template x-if="gameSystem!=='40k'"><span class="flex items-center gap-2 text-xs font-mono"><label class="text-slate-400">Limite</label>
+            <input type="number" x-model.number="bd.limit" @input="bdSave()" class="w-20 bg-void-800 border border-void-700 rounded-lg px-2 py-2 text-slate-200"><span class="text-slate-400">pts</span></span></template>
+          <span class="px-3 py-2 rounded-lg border text-xs font-mono" :class="bdTotal() > bdLimit() ? 'border-neon-red text-neon-red' : 'border-void-700 text-neon-amber'" x-text="bdTotal() + ' / ' + bdLimit() + ' pts'"></span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+          <button @click="bdSaveList()" :disabled="!bd.items.length" class="px-3 py-1.5 rounded-lg border border-neon-green text-neon-green disabled:opacity-40" x-text="bd.libId ? '💾 Mettre à jour' : '💾 Enregistrer'"></button>
+          <button @click="bdNew()" class="px-3 py-1.5 rounded-lg border border-void-700 text-slate-300 hover:border-slate-500">＋ Nouvelle liste</button>
+          <button @click="bdLibOpen=!bdLibOpen" class="px-3 py-1.5 rounded-lg border border-void-700 text-slate-300 hover:border-slate-500" x-text="'📚 Mes listes (' + bdLib.lists.length + ')'"></button>
+          <span class="hidden md:inline-block w-px h-5 bg-void-700 mx-1"></span>
+          <button @click="bdCopy()" :disabled="!bd.items.length" class="px-3 py-1.5 rounded-lg border border-neon-cyan/60 text-neon-cyan disabled:opacity-40" x-text="bdCopied ? '✓ Copié' : 'Copier'"></button>
+          <button @click="bdTxt()" :disabled="!bd.items.length" class="px-3 py-1.5 rounded-lg border border-neon-cyan/60 text-neon-cyan disabled:opacity-40">⬇ TXT</button>
+          <button @click="bdPdf()" :disabled="!bd.items.length" class="px-3 py-1.5 rounded-lg border border-neon-cyan/60 text-neon-cyan disabled:opacity-40">⬇ PDF</button>
+          <button @click="bdToAnalyse()" :disabled="!bd.items.length" class="px-3 py-1.5 rounded-lg border border-neon-green/60 text-neon-green disabled:opacity-40">Envoyer vers Analyse</button>
+          <span x-show="bdLibMsg" class="text-neon-green" x-text="bdLibMsg"></span>
+        </div>
+        <!-- Bibliothèque -->
+        <div x-show="bdLibOpen" x-cloak class="rounded-lg border border-void-700 p-3 space-y-3">
+          <div class="flex items-center justify-between"><h3 class="font-orbitron text-[11px] tracking-widest text-neon-green">MES LISTES</h3>
+            <button x-show="canEdit()" @click="bdAddFolder()" class="text-[11px] border border-void-700 rounded px-2 py-0.5 text-slate-300 hover:bg-void-700">＋ Dossier</button></div>
+          <p x-show="!bdLib.lists.length" class="text-xs text-slate-500">Aucune liste enregistrée.</p>
+          <template x-for="g in bdLibGroups()" :key="g.name"><div class="space-y-1">
+            <div class="flex items-center gap-2 text-xs"><span class="font-semibold text-neon-green" x-text="(g.name ? '📁 ' + g.name : '📄 Sans dossier') + ' (' + g.items.length + ')'"></span>
+              <template x-if="g.name && canEdit()"><button @click="bdRenFolder(g.name)" class="text-[10px] text-slate-400 hover:text-slate-200">✎</button></template>
+              <template x-if="g.name && canDelete()"><button @click="bdDelFolder(g.name)" class="text-[10px] text-slate-400 hover:text-neon-red">🗑</button></template></div>
+            <template x-for="l in g.items" :key="l.id"><div class="flex flex-wrap items-center gap-2 text-xs bg-void-800 border border-void-700 rounded px-2 py-1">
+              <span class="flex-1 min-w-[120px] text-slate-200" x-text="l.name + ' — ' + l.faction + ' (' + l.pts + ' pts, ' + (l.system === '40k' ? '40k' : 'AoS') + ')' + (l.by ? ' · ' + l.by : '')"></span>
+              <select x-show="canEdit()" :value="l.folder" @change="bdMoveList(l.id, $event.target.value)" class="bg-void-900 border border-void-700 rounded px-1 py-0.5 text-[10px] text-slate-300">
+                <option value="">Sans dossier</option><template x-for="f in bdFolderNames()" :key="f"><option :value="f" :selected="l.folder===f" x-text="'📁 ' + f"></option></template></select>
+              <button @click="bdOpenList(l.id)" class="text-neon-green border border-neon-green/30 rounded px-2 py-0.5">Ouvrir</button>
+              <button @click="bdDupList(l.id)" title="Dupliquer" class="text-slate-400 hover:text-neon-cyan">⧉</button>
+              <button x-show="canDelete()" @click="bdDelList(l.id)" title="Supprimer" class="text-slate-400 hover:text-neon-red">🗑</button>
+            </div></template></div></template>
+          <p class="text-[10px] font-mono text-slate-500">Listes synchronisées avec Firestore et partagées entre les comptes (copie locale conservée hors ligne).</p>
+        </div>
       </div>
-      <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
-        <button @click="bdSaveList()" :disabled="!bd.items.length" class="px-3 py-1.5 rounded-lg border border-neon-green text-neon-green disabled:opacity-40" x-text="bd.libId ? '💾 Mettre à jour' : '💾 Enregistrer'"></button>
-        <button @click="bdNew()" class="px-3 py-1.5 rounded-lg border border-void-700 text-slate-300 hover:border-slate-500">＋ Nouvelle liste</button>
-        <button @click="bdLibOpen=!bdLibOpen" class="px-3 py-1.5 rounded-lg border border-void-700 text-slate-300 hover:border-slate-500" x-text="'📚 Mes listes (' + bdLib.lists.length + ')'"></button>
-        <span x-show="bdLibMsg" class="text-neon-green" x-text="bdLibMsg"></span>
-      </div>
-      <div x-show="bdLibOpen" x-cloak class="rounded-lg border border-void-700 p-3 space-y-3">
-        <div class="flex items-center justify-between"><h3 class="font-orbitron text-[11px] tracking-widest text-neon-green">MES LISTES</h3>
-          <button x-show="canEdit()" @click="bdAddFolder()" class="text-[11px] border border-void-700 rounded px-2 py-0.5 text-slate-300 hover:bg-void-700">＋ Dossier</button></div>
-        <p x-show="!bdLib.lists.length" class="text-xs text-slate-500">Aucune liste enregistrée.</p>
-        <template x-for="g in bdLibGroups()" :key="g.name"><div class="space-y-1">
-          <div class="flex items-center gap-2 text-xs"><span class="font-semibold text-neon-green" x-text="(g.name ? '📁 ' + g.name : '📄 Sans dossier') + ' (' + g.items.length + ')'"></span>
-            <template x-if="g.name && canEdit()"><button @click="bdRenFolder(g.name)" class="text-[10px] text-slate-400 hover:text-slate-200">✎</button></template>
-            <template x-if="g.name && canDelete()"><button @click="bdDelFolder(g.name)" class="text-[10px] text-slate-400 hover:text-neon-red">🗑</button></template></div>
-          <template x-for="l in g.items" :key="l.id"><div class="flex flex-wrap items-center gap-2 text-xs bg-void-800 border border-void-700 rounded px-2 py-1">
-            <span class="flex-1 min-w-[120px] text-slate-200" x-text="l.name + ' — ' + l.faction + ' (' + l.pts + ' pts, ' + (l.system === '40k' ? '40k' : 'AoS') + ')' + (l.by ? ' · ' + l.by : '')"></span>
-            <select x-show="canEdit()" :value="l.folder" @change="bdMoveList(l.id, $event.target.value)" class="bg-void-900 border border-void-700 rounded px-1 py-0.5 text-[10px] text-slate-300">
-              <option value="">Sans dossier</option><template x-for="f in bdFolderNames()" :key="f"><option :value="f" :selected="l.folder===f" x-text="'📁 ' + f"></option></template></select>
-            <button @click="bdOpenList(l.id)" class="text-neon-green border border-neon-green/30 rounded px-2 py-0.5">Ouvrir</button>
-            <button @click="bdDupList(l.id)" title="Dupliquer" class="text-slate-400 hover:text-neon-cyan">⧉</button>
-            <button x-show="canDelete()" @click="bdDelList(l.id)" title="Supprimer" class="text-slate-400 hover:text-neon-red">🗑</button>
-          </div></template></div></template>
-        <p class="text-[10px] font-mono text-slate-500">Listes synchronisées avec Firestore et partagées entre les comptes (copie locale conservée hors ligne).</p>
-      </div>
-      <p x-show="!bdFactions().length" class="text-xs text-slate-500">Aucune donnée — importez d'abord les CSV (Wahapedia pour 40k, pack AoS pour Age of Sigmar).</p>
-      <div class="grid lg:grid-cols-2 gap-4" x-show="bdFactions().length">
-        <div class="space-y-3 max-h-[70vh] overflow-y-auto pr-1">
-          <p x-show="!bd.f" class="text-xs text-slate-500">Choisissez une faction pour afficher ses unités.</p>
-          <template x-for="g in bdPool()" :key="g.cat">
-            <div><h3 class="font-orbitron text-[11px] tracking-widest text-neon-green mb-1" x-text="g.cat + ' (' + g.units.length + ')'"></h3>
-              <template x-for="u in g.units" :key="u.id"><div class="flex flex-wrap items-center gap-2 py-1 border-b border-void-800 text-xs">
-                <span class="flex-1 min-w-[120px] text-slate-200" x-text="u.n"></span>
-                <template x-for="(o,oi) in u.opts" :key="oi">
-                  <button @click="bdAdd(u, o)" class="px-2 py-0.5 rounded border border-void-700 text-[11px] font-mono text-slate-300 hover:border-neon-cyan hover:text-neon-cyan"
-                    x-text="(o.lbl ? o.lbl + ' · ' : '') + o.pts + ' pts'"></button></template>
-              </div></template>
+
+      <p x-show="!bdFactions().length" class="bg-void-900 border border-void-700 rounded-xl p-4 text-xs text-slate-500">Aucune donnée — importez d'abord les CSV (Wahapedia pour 40k, pack AoS pour Age of Sigmar).</p>
+
+      <!-- 4 colonnes : règles · armée · inspecteur · catalogue -->
+      <div x-show="bdFactions().length" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[290px_minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1fr)] gap-3 items-start">
+
+        <!-- ============ COLONNE 1 : RÈGLES ============ -->
+        <aside class="bg-void-900 border border-void-700 rounded-xl p-3 space-y-3 xl:max-h-[calc(100vh-8rem)] overflow-y-auto">
+          <p class="font-mono text-[11px] tracking-[0.2em] text-slate-500 uppercase">Règles <span x-text="bd.f ? '· ' + bd.f : ''"></span></p>
+          <p x-show="!bd.f" class="text-xs text-slate-500">Choisissez une faction pour afficher ses règles.</p>
+
+          <!-- 40k : détachements -->
+          <template x-if="gameSystem==='40k' && bd.f">
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                <span class="text-slate-400" x-text="'DÉTACHEMENTS ' + bd.dets.reduce((a,d) => a + (+d.dp||0), 0) + ' / ' + (bdRule() ? bdRule().dp : 0) + ' PD'"></span>
+                <select @change="bdAddDet($event.target.value); $event.target.value=''" class="flex-1 min-w-[120px] bg-void-800 border border-void-700 rounded px-2 py-1 text-slate-200">
+                  <option value="">+ Ajouter…</option>
+                  <template x-for="d in bdDetList()" :key="d.id"><option :value="d.id" x-text="d.n"></option></template>
+                </select>
+              </div>
+              <p x-show="!bd.dets.length" class="text-[11px] font-mono text-slate-500">Aucun détachement : ajoutez-en un pour voir ses règles, améliorations et stratagèmes.</p>
+
+              <template x-for="c in bd.dets" :key="c.id">
+                <div class="space-y-2" x-data="{ X: bdDetX(c.id), d: bdDetObj(c.id) }">
+                  <!-- carte du détachement -->
+                  <div class="rounded-lg border border-neon-cyan/60 bg-neon-cyan/10 px-3 py-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-sm text-neon-cyan" x-text="c.n"></span>
+                      <span class="flex items-center gap-1 text-[11px] font-mono text-slate-300">
+                        <select x-model.number="c.dp" @change="bdSave()" class="bg-void-900 border border-void-700 rounded px-1 py-0.5"><option :value="1">1 PD</option><option :value="2">2 PD</option><option :value="3">3 PD</option></select>
+                        <button @click="bdDelDet(c)" title="Retirer le détachement" class="text-slate-400 hover:text-neon-red">✕</button>
+                      </span>
+                    </div>
+                    <div x-show="d && d.fd" class="text-[10px] font-mono uppercase tracking-wider text-slate-300" x-text="d && d.fd"></div>
+                  </div>
+
+                  <!-- règles du détachement -->
+                  <template x-for="(r,i) in X.ab" :key="'ab'+i">
+                    <div class="text-xs">
+                      <p class="text-neon-cyan/90 font-mono text-[11px]" x-text="r.n"></p>
+                      <p class="text-slate-300 leading-relaxed whitespace-pre-line" x-text="r.d"></p>
+                    </div>
+                  </template>
+
+                  <!-- améliorations -->
+                  <div x-show="X.en.length" class="space-y-1">
+                    <p class="font-mono text-[11px] tracking-[0.2em] text-slate-500 uppercase" x-text="'Améliorations · ' + X.en.length"></p>
+                    <template x-for="(e,i) in X.en" :key="'en'+i">
+                      <div class="text-xs border-t border-void-700/60 pt-1.5">
+                        <div class="flex items-baseline justify-between gap-2">
+                          <span class="text-slate-100" x-text="e.n"></span>
+                          <span class="font-mono text-[11px] text-neon-amber whitespace-nowrap" x-text="e.c ? e.c + ' pts' : ''"></span>
+                        </div>
+                        <p class="text-slate-400 leading-relaxed whitespace-pre-line" x-text="e.d"></p>
+                        <button x-show="bdCanEquip()" @click="bdEquip(c.id + '|' + e.n)" class="mt-1 text-[10px] font-mono px-2 py-0.5 rounded border transition"
+                          :class="bdIsEquipped(c.id + '|' + e.n) ? 'border-neon-amber text-neon-amber bg-neon-amber/10' : 'border-void-700 text-slate-400 hover:border-neon-amber hover:text-neon-amber'"
+                          x-text="bdIsEquipped(c.id + '|' + e.n) ? '✓ Équipée — retirer' : 'Équiper sur ' + (bdSelItem() ? bdSelItem().n : '')"></button>
+                      </div>
+                    </template>
+                  </div>
+
+                  <!-- stratagèmes -->
+                  <div x-show="X.st.length" class="space-y-1.5">
+                    <p class="font-mono text-[11px] tracking-[0.2em] text-slate-500 uppercase" x-text="'Stratagèmes · ' + X.st.length"></p>
+                    <template x-for="(s,i) in X.st" :key="'st'+i">
+                      <div x-data="{ o:false }" class="border-l-2 pl-2 py-1" :class="bdTurn(s.turn).b">
+                        <button type="button" @click="o=!o" class="w-full text-left">
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="text-sm font-semibold leading-tight" :class="bdTurn(s.turn).t" x-text="s.n"></span>
+                            <span class="shrink-0 text-[10px] font-mono border border-neon-cyan/50 text-neon-cyan rounded px-1.5 py-0.5" x-text="(s.cp || '?') + ' PC'"></span>
+                          </div>
+                          <div class="mt-1 flex flex-wrap gap-1">
+                            <span x-show="bdTurn(s.turn).l" class="text-[9px] font-mono tracking-wider border border-void-700 text-slate-300 rounded px-1.5 py-0.5" x-text="bdTurn(s.turn).l"></span>
+                            <span x-show="s.ph" class="text-[9px] font-mono tracking-wider border border-void-700 text-slate-300 rounded px-1.5 py-0.5" x-text="bdPhase(s.ph)"></span>
+                          </div>
+                        </button>
+                        <p x-show="o" class="mt-1 text-xs text-slate-400 leading-relaxed whitespace-pre-line" x-text="s.d"></p>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+              </template>
             </div>
           </template>
-        </div>
-        <div class="space-y-3">
-          <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
-            <input x-model="bd.name" @input="bdSave()" placeholder="Nom de la liste" class="flex-1 min-w-[140px] bg-void-800 border border-void-700 rounded-lg px-3 py-2 text-slate-200">
-            <select x-show="gameSystem==='40k'" x-model="bd.size" @change="bdSave()" class="bg-void-800 border border-void-700 rounded-lg px-2 py-2 text-slate-200">
-              <template x-for="(v,k) in bdSizes" :key="k"><option :value="k" x-text="v.l + ' · ' + v.pts + ' pts'"></option></template></select>
-            <template x-if="gameSystem!=='40k'"><span class="flex items-center gap-2"><label class="text-slate-400">Limite</label>
-              <input type="number" x-model.number="bd.limit" @input="bdSave()" class="w-20 bg-void-800 border border-void-700 rounded-lg px-2 py-2 text-slate-200"><span class="text-slate-400">pts</span></span></template>
-          </div>
-          <div class="rounded-lg border p-2 text-xs font-mono flex justify-between" :class="bdTotal() > bdLimit() ? 'border-neon-red text-neon-red' : 'border-void-700 text-neon-amber'">
-            <span x-text="bdTotal() + ' / ' + bdLimit() + ' pts'"></span>
-            <span x-text="bd.items.length + ' unité(s)'"></span>
-          </div>
-          <div x-show="gameSystem==='40k' && bd.f" class="rounded-lg border border-void-700 p-2 space-y-1">
-            <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
-              <span class="text-slate-400" x-text="'Détachements (' + bd.dets.reduce((a,d) => a + (+d.dp||0), 0) + ' / ' + (bdRule() ? bdRule().dp : 0) + ' PD)'"></span>
-              <select @change="bdAddDet($event.target.value); $event.target.value=''" class="flex-1 min-w-[140px] bg-void-800 border border-void-700 rounded px-2 py-1 text-slate-200">
-                <option value="">+ Ajouter un détachement…</option>
-                <template x-for="d in bdDetList()" :key="d.id"><option :value="d.id" x-text="d.n"></option></template></select>
+
+          <!-- AoS : règles de faction / sous-factions -->
+          <template x-if="gameSystem!=='40k' && bd.f">
+            <div class="space-y-2">
+              <p x-show="!bdAosRules().length" class="text-[11px] font-mono text-slate-500">Aucune règle importée pour cette faction (importez le pack CSV AoS).</p>
+              <template x-for="g in bdAosRules()" :key="g.t">
+                <details class="rounded-lg border border-void-700 bg-void-850 px-3 py-2">
+                  <summary class="cursor-pointer text-xs text-neon-cyan" x-text="g.t + ' (' + g.items.length + ')'"></summary>
+                  <div class="mt-2 space-y-2">
+                    <template x-for="(r,i) in g.items" :key="i">
+                      <div class="text-xs border-t border-void-700/60 pt-1.5">
+                        <div class="flex items-baseline justify-between gap-2"><span class="text-slate-100" x-text="r.n"></span><span class="font-mono text-[10px] text-neon-amber" x-text="[r.ph, r.cost].filter(Boolean).join(' · ')"></span></div>
+                        <p class="text-slate-400 leading-relaxed whitespace-pre-line" x-text="r.dx || r.d"></p>
+                      </div>
+                    </template>
+                  </div>
+                </details>
+              </template>
             </div>
-            <template x-for="d in bd.dets" :key="d.id"><div class="flex items-center gap-2 text-xs">
-              <span class="flex-1 text-slate-200" x-text="d.n"></span>
-              <label class="text-slate-500 font-mono">coût</label>
-              <select x-model.number="d.dp" @change="bdSave()" class="bg-void-800 border border-void-700 rounded px-1 py-0.5 text-slate-200"><option :value="1">1 PD</option><option :value="2">2 PD</option><option :value="3">3 PD</option></select>
-              <button @click="bdDelDet(d)" class="text-slate-500 hover:text-neon-red">✕</button></div></template>
-            <p class="text-[10px] font-mono text-slate-500">Coût en PD repris des CSV quand il est renseigné, sinon 1 par défaut : modifiable.</p>
+          </template>
+        </aside>
+
+        <!-- ============ COLONNE 2 : VOTRE ARMÉE ============ -->
+        <section class="bg-void-900 border border-void-700 rounded-xl p-3 space-y-3 xl:max-h-[calc(100vh-8rem)] overflow-y-auto">
+          <div class="flex items-center justify-between">
+            <p class="font-mono text-[11px] tracking-[0.2em] text-slate-500 uppercase">Votre armée · <span x-text="bd.items.length"></span></p>
+            <button @click="if (bd.items.length && confirm('Vider la liste ?')) { bd.items = []; bdSel=''; bdSave(); }" :disabled="!bd.items.length" title="Vider la liste" class="text-slate-400 hover:text-neon-red disabled:opacity-30">↺</button>
           </div>
+          <div class="flex gap-2">
+            <button @click="bd.group='role'; bdSave()" class="px-2.5 py-1 rounded-full border text-[10px] font-mono tracking-wider uppercase transition"
+              :class="bd.group !== 'order' ? 'border-neon-cyan text-neon-cyan bg-neon-cyan/10' : 'border-void-700 text-slate-400 hover:border-slate-500'">Par rôle</button>
+            <button @click="bd.group='order'; bdSave()" class="px-2.5 py-1 rounded-full border text-[10px] font-mono tracking-wider uppercase transition"
+              :class="bd.group === 'order' ? 'border-neon-cyan text-neon-cyan bg-neon-cyan/10' : 'border-void-700 text-slate-400 hover:border-slate-500'">Mon ordre</button>
+          </div>
+
+          <!-- Validation -->
           <div x-show="bdIssues().length" class="space-y-1"><template x-for="(i,ix) in bdIssues()" :key="ix">
             <p class="text-[11px] font-mono rounded px-2 py-1 border" :class="i.e ? 'border-neon-red/60 text-neon-red' : 'border-neon-amber/40 text-neon-amber'" x-text="(i.e ? '✕ ' : '⚠ ') + i.m"></p></template></div>
           <p x-show="bd.items.length && !bdIssues().length" class="text-[11px] font-mono text-neon-green">✓ Liste valide</p>
-          <div class="space-y-1 max-h-[45vh] overflow-y-auto pr-1">
-            <p x-show="!bd.items.length" class="text-xs text-slate-500">Liste vide — cliquez sur une taille d'unité à gauche pour l'ajouter.</p>
-            <template x-for="r in bdRows()" :key="r.it.uid"><template x-for="it in [r.it]" :key="it.uid"><div class="flex items-center gap-2 text-xs bg-void-800 border rounded px-2 py-1" :class="r.d ? 'ml-6 border-neon-cyan/40' : 'border-void-700'">
-              <span x-show="r.d" class="text-neon-cyan">↳</span>
-              <select x-show="bdHosts(it).length" x-model="it.att" @change="bdSave()" class="max-w-[150px] bg-void-900 border border-void-700 rounded px-1 py-0.5 text-[10px] text-slate-300">
-                <option value="">Rattacher à…</option>
-                <template x-for="h in bdHosts(it)" :key="h.uid"><option :value="h.uid" x-text="h.n"></option></template></select>
-              <span class="flex-1 text-slate-200" x-text="it.n + (it.lbl ? ' (' + it.lbl + ')' : '')"></span>
-              <select x-show="gameSystem==='40k' && bdEnhAll().length" x-model="it.en" @change="bdSave()" class="max-w-[140px] bg-void-900 border border-void-700 rounded px-1 py-0.5 text-[10px] text-slate-300">
-                <option value="">Amélioration…</option>
-                <template x-for="e in bdEnhAll()" :key="e.key"><option :value="e.key" x-text="e.n + (e.c ? ' (' + e.c + ')' : '')"></option></template></select>
-              <span class="font-mono text-neon-amber" x-text="((+it.pts||0) + (bdEnhOf(it) ? bdEnhOf(it).c : 0)) + ' pts'"></span>
-              <button @click="bdDup(it)" title="Dupliquer" class="text-slate-500 hover:text-neon-cyan">⧉</button>
-              <button @click="bdDel(it)" title="Retirer" class="text-slate-500 hover:text-neon-red">✕</button>
-            </div></template></template>
+          <p x-show="!bd.items.length" class="text-xs text-slate-500">Liste vide — ajoutez des unités depuis le catalogue (colonne de droite).</p>
+
+          <template x-for="g in bdArmyGroups()" :key="g.cat || 'all'">
+            <div class="space-y-2">
+              <button x-show="g.cat" type="button" @click="bdCol[g.cat] = !bdCol[g.cat]" class="w-full flex items-center justify-between text-left">
+                <span class="text-sm tracking-wide text-slate-200 uppercase" x-text="bdCatLabel(g.cat) + ' · ' + g.rows.length"></span>
+                <span class="text-[10px] text-slate-500" x-text="bdCol[g.cat] ? '▸' : '▾'"></span>
+              </button>
+              <div x-show="!bdCol[g.cat]" class="space-y-2">
+                <template x-for="r in g.rows" :key="r.it.uid">
+                  <div @click="bdSelect(r.it.uid)" class="cursor-pointer rounded-lg border p-3 transition"
+                    :class="[r.d ? 'ml-6' : '', bdSel === r.it.uid ? 'border-neon-cyan bg-neon-cyan/5 shadow-glowCyan' : 'border-void-700 bg-void-800 hover:border-slate-500']">
+                    <div class="flex items-start justify-between gap-2">
+                      <span class="text-sm text-slate-100"><span x-show="r.d" class="text-neon-cyan">↳ </span><span x-text="r.it.n"></span></span>
+                      <span class="font-mono text-sm text-slate-100 whitespace-nowrap" x-text="bdItPts(r.it)"></span>
+                    </div>
+                    <div x-show="bdEnhOf(r.it)" class="mt-1.5"><span class="inline-block border border-neon-amber/70 text-neon-amber rounded px-1.5 py-0.5 text-[9px] font-mono tracking-wider uppercase" x-text="'Amélioration · ' + (bdEnhOf(r.it) ? bdEnhOf(r.it).n : '')"></span></div>
+                    <p x-show="bdFig(r.it)" class="mt-1.5 text-[10px] font-mono tracking-wider uppercase text-slate-500" x-text="bdFig(r.it)"></p>
+                    <p x-show="bdWeapons(r.it.id)" class="text-[10px] text-slate-500" x-text="bdWeapons(r.it.id)"></p>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+
+          <!-- Règles d'armée (40k) -->
+          <div x-data="{ o:false }" x-show="gameSystem==='40k' && bd.f && bdArmyRules().length" class="rounded-xl border border-void-700 bg-void-850">
+            <button type="button" @click="o=!o" class="w-full flex items-center justify-between px-3 py-2.5 text-[11px] font-mono tracking-[0.2em] text-slate-500 uppercase">
+              <span x-text="'Règles d\'armée · ' + bdArmyRules().length"></span><span x-text="o ? '▴' : '▾'"></span>
+            </button>
+            <div x-show="o" class="px-3 pb-3 space-y-2">
+              <template x-for="(r,i) in bdArmyRules()" :key="i">
+                <div class="text-xs border-t border-void-700/60 pt-1.5">
+                  <p class="text-neon-cyan/90 font-mono text-[11px]" x-text="r.n"></p>
+                  <p class="text-slate-400 leading-relaxed whitespace-pre-line" x-text="r.dx || r.d"></p>
+                </div>
+              </template>
+            </div>
           </div>
-          <div class="flex flex-wrap gap-2">
-            <button @click="bdCopy()" :disabled="!bd.items.length" class="px-3 py-2 rounded-lg border border-neon-cyan text-neon-cyan text-xs font-mono disabled:opacity-40" x-text="bdCopied ? '✓ Copié' : 'Copier'"></button>
-            <button @click="bdTxt()" :disabled="!bd.items.length" class="px-3 py-2 rounded-lg border border-neon-cyan text-neon-cyan text-xs font-mono disabled:opacity-40">⬇ TXT</button>
-            <button @click="bdPdf()" :disabled="!bd.items.length" class="px-3 py-2 rounded-lg border border-neon-cyan text-neon-cyan text-xs font-mono disabled:opacity-40">⬇ PDF</button>
-            <button @click="bdToAnalyse()" :disabled="!bd.items.length" class="px-3 py-2 rounded-lg border border-neon-green text-neon-green text-xs font-mono disabled:opacity-40">Envoyer vers Analyse</button>
-            <button @click="if (confirm('Vider la liste ?')) { bd.items = []; bdSave(); }" :disabled="!bd.items.length" class="px-3 py-2 rounded-lg border border-void-700 text-slate-400 text-xs font-mono disabled:opacity-40">Vider</button>
+        </section>
+
+        <!-- ============ COLONNE 3 : INSPECTEUR ============ -->
+        <section class="bg-void-900 border border-void-700 rounded-xl p-3 space-y-3 xl:max-h-[calc(100vh-8rem)] overflow-y-auto">
+          <p class="font-mono text-[11px] tracking-[0.2em] text-slate-500 uppercase">Inspecteur</p>
+          <p x-show="!bdSelItem() && !bdPv" class="py-24 text-center text-xs text-slate-500 leading-relaxed px-6">Sélectionnez une de vos unités pour la configurer, ou cliquez sur une unité du catalogue pour l'aperçu ici.</p>
+
+          <!-- Configuration d'une unité de la liste -->
+          <template x-if="bdSelItem()">
+            <div class="rounded-lg border border-neon-cyan/40 bg-void-850 p-3 space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <p class="text-sm text-slate-100" x-text="bdSelItem().n"></p>
+                  <p class="text-[10px] font-mono uppercase tracking-wider text-slate-500" x-text="bdCatLabel(bdSelItem().cat)"></p>
+                </div>
+                <span class="font-mono text-sm text-neon-amber whitespace-nowrap" x-text="bdItPts(bdSelItem()) + ' pts'"></span>
+              </div>
+              <div class="grid sm:grid-cols-2 gap-2 text-xs font-mono">
+                <label x-show="bdUnitOpts(bdSelItem()).length > 1" class="space-y-1"><span class="text-slate-500 uppercase text-[10px] tracking-wider">Taille</span>
+                  <select @change="bdSetOpt(bdSelItem(), $event.target.value)" class="w-full bg-void-900 border border-void-700 rounded px-2 py-1.5 text-slate-200">
+                    <template x-for="(o,i) in bdUnitOpts(bdSelItem())" :key="i"><option :value="i" :selected="i === bdOptIdx(bdSelItem())" x-text="(o.lbl ? o.lbl + ' · ' : '') + o.pts + ' pts'"></option></template>
+                  </select></label>
+                <label x-show="bdHosts(bdSelItem()).length || bdSelItem().att" class="space-y-1"><span class="text-slate-500 uppercase text-[10px] tracking-wider">Rattaché à</span>
+                  <select x-model="bdSelItem().att" @change="bdSave()" class="w-full bg-void-900 border border-void-700 rounded px-2 py-1.5 text-slate-200">
+                    <option value="">Aucun</option>
+                    <template x-for="h in bdHosts(bdSelItem())" :key="h.uid"><option :value="h.uid" x-text="h.n"></option></template>
+                  </select></label>
+                <label x-show="gameSystem==='40k' && bdSelItem().cat !== 'Epic Hero' && bdEnhAll().length" class="space-y-1 sm:col-span-2"><span class="text-slate-500 uppercase text-[10px] tracking-wider">Amélioration</span>
+                  <select x-model="bdSelItem().en" @change="bdSave()" class="w-full bg-void-900 border border-void-700 rounded px-2 py-1.5 text-slate-200">
+                    <option value="">Aucune</option>
+                    <template x-for="e in bdEnhAll()" :key="e.key"><option :value="e.key" x-text="e.n + (e.c ? ' (' + e.c + ' pts)' : '') + ' — ' + e.det"></option></template>
+                  </select></label>
+              </div>
+              <p x-show="bdEnhOf(bdSelItem())" class="text-xs text-slate-400 leading-relaxed whitespace-pre-line" x-text="bdEnhText(bdSelItem())"></p>
+              <div class="flex gap-2 text-xs font-mono">
+                <button @click="bdDup(bdSelItem())" :disabled="bdFull(bdUnitOf(bdSelItem()))" class="px-3 py-1.5 rounded border border-void-700 text-slate-300 hover:border-neon-cyan hover:text-neon-cyan disabled:opacity-40">⧉ Dupliquer</button>
+                <button @click="bdDel(bdSelItem())" class="px-3 py-1.5 rounded border border-void-700 text-slate-300 hover:border-neon-red hover:text-neon-red">✕ Retirer</button>
+              </div>
+            </div>
+          </template>
+
+          <!-- Aperçu d'une unité du catalogue : boutons d'ajout -->
+          <template x-if="!bdSelItem() && bdPv">
+            <div class="flex flex-wrap items-center gap-2 border border-void-700 rounded-lg p-2 bg-void-850">
+              <span class="text-[10px] font-mono tracking-wider text-slate-500 uppercase">Ajouter</span>
+              <template x-for="(o,i) in bdPvUnit().opts" :key="i">
+                <button @click="bdAdd(bdPvUnit(), o)" :disabled="bdFull(bdPvUnit())" class="px-2.5 py-1 rounded border border-void-700 text-[11px] font-mono text-slate-300 hover:border-neon-cyan hover:text-neon-cyan disabled:opacity-40"
+                  x-text="(o.lbl ? o.lbl + ' · ' : '') + o.pts + ' pts'"></button>
+              </template>
+              <span x-show="bdFull(bdPvUnit())" class="text-[10px] font-mono text-neon-amber">maximum atteint</span>
+            </div>
+          </template>
+
+          <!-- Fiche technique -->
+          <template x-for="I in bdInspList()" :key="I.key">
+            <div>
+              <!-- 40k -->
+              <template x-if="I.is40">
+                <div class="space-y-3" x-data="{ v: I.v, u: I.raw }">
+                  <div>
+                    <h3 class="font-orbitron text-lg text-slate-100" x-text="u.n"></h3>
+                    <p class="text-[11px] font-mono text-slate-500" x-text="[u.f, u.role].filter(Boolean).join(' · ')"></p>
+                    <p x-show="v.lg" class="mt-2 text-xs italic text-slate-500 whitespace-pre-line" x-text="v.lg"></p>
+                    <p x-show="v.legacy" class="mt-2 text-[11px] font-mono text-neon-amber">Profil simplifié : réimportez les CSV Wahapedia pour la fiche complète.</p>
+                  </div>
+                  <div class="overflow-x-auto"><table class="w-full text-xs font-mono">
+                    <thead><tr class="text-slate-500 border-b border-void-700"><th class="text-left py-1 pr-2">Figurine</th><th>M</th><th>E</th><th>Sv</th><th>Inv</th><th>PV</th><th>Cd</th><th>OC</th></tr></thead>
+                    <tbody><template x-for="(m,i) in v.models" :key="i"><tr class="border-b border-void-800 text-center">
+                      <td class="text-left py-1 pr-2 text-slate-200" x-text="m.n"></td><td x-text="m.M"></td><td x-text="m.T"></td><td x-text="m.Sv"></td>
+                      <td class="text-neon-amber" x-text="m.inv || '—'"></td><td x-text="m.W"></td><td x-text="m.Ld"></td><td x-text="m.OC"></td>
+                    </tr></template></tbody></table></div>
+                  <template x-if="v.ranged.length"><div class="overflow-x-auto">
+                    <table class="w-full text-xs font-mono">
+                      <thead><tr class="text-slate-500 border-b border-void-700"><th class="text-left py-1 pr-2 text-neon-cyan">Armes de tir</th><th class="px-1.5">Portée</th><th class="px-1.5">A</th><th class="px-1.5">CT</th><th class="px-1.5">F</th><th class="px-1.5">PA</th><th class="px-1.5">D</th></tr></thead>
+                      <tbody><template x-for="(p,i) in v.ranged" :key="i"><tr class="border-b border-void-800 align-top">
+                        <td class="py-1 pr-2 text-slate-200"><span x-text="p.n"></span><div x-show="p.k" class="text-[10px] text-neon-green/80" x-text="p.k"></div></td>
+                        <td class="px-1.5 text-center" x-text="p.r"></td><td class="px-1.5 text-center" x-text="p.A"></td><td class="px-1.5 text-center" x-text="p.BS"></td><td class="px-1.5 text-center" x-text="p.S"></td><td class="px-1.5 text-center" x-text="p.AP"></td><td class="px-1.5 text-center" x-text="p.D"></td>
+                      </tr></template></tbody>
+                    </table></div></template>
+                  <template x-if="v.melee.length"><div class="overflow-x-auto">
+                    <table class="w-full text-xs font-mono">
+                      <thead><tr class="text-slate-500 border-b border-void-700"><th class="text-left py-1 pr-2 text-neon-cyan">Armes de mêlée</th><th class="px-1.5">A</th><th class="px-1.5">CC</th><th class="px-1.5">F</th><th class="px-1.5">PA</th><th class="px-1.5">D</th></tr></thead>
+                      <tbody><template x-for="(p,i) in v.melee" :key="i"><tr class="border-b border-void-800 align-top">
+                        <td class="py-1 pr-2 text-slate-200"><span x-text="p.n"></span><div x-show="p.k" class="text-[10px] text-neon-green/80" x-text="p.k"></div></td>
+                        <td class="px-1.5 text-center" x-text="p.A"></td><td class="px-1.5 text-center" x-text="p.BS"></td><td class="px-1.5 text-center" x-text="p.S"></td><td class="px-1.5 text-center" x-text="p.AP"></td><td class="px-1.5 text-center" x-text="p.D"></td>
+                      </tr></template></tbody>
+                    </table></div></template>
+                  <div x-show="v.chips.length" class="flex flex-wrap gap-1.5">
+                    <template x-for="(c,i) in v.chips" :key="i"><span class="px-2 py-0.5 rounded border text-[11px] font-mono" :title="c.d"
+                      :class="/faction/i.test(c.t) ? 'border-neon-amber/40 text-neon-amber' : 'border-neon-cyan/40 text-neon-cyan'" x-text="c.n"></span></template>
+                  </div>
+                  <div x-show="v.abil.length" class="space-y-2">
+                    <h4 class="font-orbitron text-xs tracking-widest text-neon-cyan">Aptitudes</h4>
+                    <template x-for="(r,i) in v.abil" :key="i"><div class="border border-void-700 rounded-lg p-2.5 bg-void-850">
+                      <span class="font-rajdhani font-bold text-base text-slate-100" x-text="r.n"></span>
+                      <p class="mt-1 text-[13px] leading-relaxed text-slate-300 whitespace-pre-line" x-text="r.d"></p>
+                    </div></template>
+                  </div>
+                  <p x-show="v.dmg" class="text-xs text-neon-red whitespace-pre-line" x-text="v.dmg"></p>
+                  <div x-show="v.comp.length || v.lo || v.costs.length" class="grid sm:grid-cols-2 gap-3 text-xs">
+                    <div x-show="v.comp.length || v.lo"><h4 class="font-orbitron text-[11px] tracking-widest text-neon-cyan mb-1">Composition</h4>
+                      <template x-for="(c,i) in v.comp" :key="i"><p class="text-slate-300 whitespace-pre-line" x-text="c"></p></template>
+                      <p x-show="v.lo" class="mt-1 text-slate-400 whitespace-pre-line" x-text="v.lo"></p></div>
+                    <div x-show="v.costs.length"><h4 class="font-orbitron text-[11px] tracking-widest text-neon-cyan mb-1">Coût</h4>
+                      <template x-for="(c,i) in v.costs" :key="i"><p class="font-mono text-slate-300"><span x-text="c.d"></span> — <span class="text-neon-amber" x-text="c.c + ' pts'"></span></p></template></div>
+                  </div>
+                  <div x-show="v.leads.length" class="text-xs"><h4 class="font-orbitron text-[11px] tracking-widest text-neon-cyan mb-1">Peut rejoindre</h4>
+                    <p class="text-slate-300" x-text="v.leads.join(' · ')"></p></div>
+                  <p x-show="v.kw.length" class="text-[11px] font-mono text-slate-500"><span class="text-slate-400">Mots-clés : </span><span x-text="v.kw.join(', ')"></span></p>
+                  <p x-show="v.fkw.length" class="text-[11px] font-mono text-slate-500"><span class="text-slate-400">Faction : </span><span x-text="v.fkw.join(', ')"></span></p>
+                </div>
+              </template>
+
+              <!-- AoS -->
+              <template x-if="!I.is40">
+                <div class="space-y-3" x-data="{ v: I.v, u: I.raw }">
+                  <div>
+                    <h3 class="font-orbitron text-lg text-slate-100" x-text="u.n"></h3>
+                    <p class="text-[11px] font-mono text-slate-500" x-text="[u.f, v.sub, v.pts ? v.pts + ' pts' : '', v.sz ? v.sz + ' figurine(s)' : '', v.base ? 'socle ' + v.base : ''].filter(Boolean).join(' · ')"></p>
+                    <p x-show="v.lg" class="mt-2 text-xs italic text-slate-500 whitespace-pre-line" x-text="v.lg"></p>
+                    <p x-show="v.legacy" class="mt-2 text-[11px] font-mono text-neon-amber">Profil simplifié : réimportez le pack CSV AoS pour le warscroll complet.</p>
+                  </div>
+                  <div class="flex flex-wrap gap-2">
+                    <template x-for="s in v.st" :key="s[0]"><div class="border border-void-700 rounded-lg px-3 py-1.5 text-center bg-void-850">
+                      <div class="text-[10px] font-mono text-slate-500" x-text="s[0]"></div><div class="font-orbitron text-sm text-slate-100" x-text="s[1]"></div></div></template>
+                  </div>
+                  <template x-if="v.ranged.length"><div class="overflow-x-auto">
+                    <table class="w-full text-xs font-mono">
+                      <thead><tr class="text-slate-500 border-b border-void-700"><th class="text-left py-1 pr-2 text-neon-cyan">Armes de tir</th><th class="px-1.5">Portée</th><th class="px-1.5">Att</th><th class="px-1.5">Tou</th><th class="px-1.5">Ble</th><th class="px-1.5">Perf</th><th class="px-1.5">Dég</th></tr></thead>
+                      <tbody><template x-for="(p,i) in v.ranged" :key="i"><tr class="border-b border-void-800 align-top">
+                        <td class="py-1 pr-2 text-slate-200"><span x-text="p.n"></span><div x-show="p.k || p.ab" class="text-[10px] text-neon-green/80" x-text="p.k || p.ab"></div></td>
+                        <td class="px-1.5 text-center" x-text="p.rg"></td><td class="px-1.5 text-center" x-text="p.a"></td><td class="px-1.5 text-center" x-text="p.h"></td><td class="px-1.5 text-center" x-text="p.w"></td><td class="px-1.5 text-center" x-text="p.rd"></td><td class="px-1.5 text-center" x-text="p.d"></td>
+                      </tr></template></tbody>
+                    </table></div></template>
+                  <template x-if="v.melee.length"><div class="overflow-x-auto">
+                    <table class="w-full text-xs font-mono">
+                      <thead><tr class="text-slate-500 border-b border-void-700"><th class="text-left py-1 pr-2 text-neon-cyan">Armes de mêlée</th><th class="px-1.5">Att</th><th class="px-1.5">Tou</th><th class="px-1.5">Ble</th><th class="px-1.5">Perf</th><th class="px-1.5">Dég</th></tr></thead>
+                      <tbody><template x-for="(p,i) in v.melee" :key="i"><tr class="border-b border-void-800 align-top">
+                        <td class="py-1 pr-2 text-slate-200"><span x-text="p.n"></span><div x-show="p.k || p.ab" class="text-[10px] text-neon-green/80" x-text="p.k || p.ab"></div></td>
+                        <td class="px-1.5 text-center" x-text="p.a"></td><td class="px-1.5 text-center" x-text="p.h"></td><td class="px-1.5 text-center" x-text="p.w"></td><td class="px-1.5 text-center" x-text="p.rd"></td><td class="px-1.5 text-center" x-text="p.d"></td>
+                      </tr></template></tbody>
+                    </table></div></template>
+                  <div x-show="v.abil.length" class="space-y-2">
+                    <h4 class="font-orbitron text-xs tracking-widest text-neon-cyan">Aptitudes</h4>
+                    <template x-for="(r,i) in v.abil" :key="i"><div class="border border-void-700 rounded-lg p-2.5 bg-void-850">
+                      <div class="flex flex-wrap items-baseline justify-between gap-2"><span class="font-rajdhani font-bold text-base text-slate-100" x-text="r.n"></span><span class="text-[11px] font-mono text-neon-amber" x-text="r.ph || ''"></span></div>
+                      <p class="mt-1 text-[13px] leading-relaxed text-slate-300 whitespace-pre-line" x-text="r.d"></p>
+                    </div></template>
+                  </div>
+                  <p x-show="v.kw.length" class="text-[11px] font-mono text-slate-500"><span class="text-slate-400">Mots-clés : </span><span x-text="v.kw.join(', ')"></span></p>
+                </div>
+              </template>
+            </div>
+          </template>
+        </section>
+
+        <!-- ============ COLONNE 4 : CATALOGUE ============ -->
+        <section class="bg-void-900 border border-void-700 rounded-xl p-3 space-y-3 xl:max-h-[calc(100vh-8rem)] overflow-y-auto">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="font-mono text-[11px] tracking-[0.2em] text-slate-500 uppercase" x-text="'Ajouter des unités · ' + bdRemaining() + ' restants'"></p>
+            <div class="flex gap-1.5">
+              <button @click="bd.afford = !bd.afford; bdSave()" class="px-2.5 py-1 rounded-full border text-[10px] font-mono tracking-wider uppercase transition"
+                :class="bd.afford ? 'border-neon-cyan text-neon-cyan bg-neon-cyan/10' : 'border-void-700 text-slate-400 hover:border-slate-500'">Abordables</button>
+              <button @click="bd.sort = bd.sort === 'cheap' ? 'az' : 'cheap'; bdSave()" class="px-2.5 py-1 rounded-full border text-[10px] font-mono tracking-wider uppercase transition"
+                :class="bd.sort === 'cheap' ? 'border-neon-cyan text-neon-cyan bg-neon-cyan/10' : 'border-void-700 text-slate-400 hover:border-slate-500'">Moins chères d'abord</button>
+            </div>
           </div>
-        </div>
+          <input x-model="bd.q" @input="bdSave()" type="search" placeholder="Rechercher un nom…" class="w-full bg-void-800 border border-void-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-200 focus:border-neon-cyan/60">
+          <div class="flex flex-wrap gap-1.5">
+            <button @click="bd.cat=''; bdSave()" class="px-2.5 py-1 rounded-full border text-[10px] font-mono tracking-wider uppercase transition"
+              :class="!bd.cat ? 'border-neon-cyan text-neon-cyan bg-neon-cyan/10' : 'border-void-700 text-slate-400 hover:border-slate-500'">Tous <span class="ml-1 opacity-60" x-text="bdBase().length"></span></button>
+            <template x-for="c in bdCatChips()" :key="c.c">
+              <button @click="bd.cat=c.c; bdSave()" class="px-2.5 py-1 rounded-full border text-[10px] font-mono tracking-wider uppercase transition"
+                :class="bd.cat === c.c ? 'border-neon-cyan text-neon-cyan bg-neon-cyan/10' : 'border-void-700 text-slate-400 hover:border-slate-500'"><span x-text="bdCatLabel(c.c)"></span> <span class="ml-1 opacity-60" x-text="c.n"></span></button>
+            </template>
+          </div>
+          <p x-show="!bd.f" class="text-xs text-slate-500">Choisissez une faction pour afficher ses unités.</p>
+          <p x-show="bd.f && !bdBase().length" class="text-xs text-slate-500">Aucune unité ne correspond aux filtres.</p>
+
+          <template x-for="g in bdPool()" :key="g.cat">
+            <div class="space-y-0.5">
+              <p class="text-sm tracking-wide text-slate-200 uppercase pt-1 pb-1" x-text="bdCatLabel(g.cat) + ' · ' + g.units.length"></p>
+              <template x-for="u in g.units" :key="u.id">
+                <div @click="bdPreview(u.id)" class="cursor-pointer flex items-start gap-2 px-1 py-1.5 border-b border-void-800 rounded transition" :class="bdPv === u.id && !bdSel ? 'bg-neon-cyan/5' : 'hover:bg-void-800'">
+                  <button @click.stop="!bdFull(u) && bdAdd(u, u.opts[0])" :disabled="bdFull(u)" title="Ajouter à la liste"
+                    class="shrink-0 w-6 h-6 mt-0.5 flex items-center justify-center rounded border text-sm leading-none transition"
+                    :class="bdFull(u) ? 'border-void-800 text-slate-700 cursor-not-allowed' : 'border-neon-cyan/50 text-neon-cyan hover:bg-neon-cyan/10'">+</button>
+                  <div class="flex-1 min-w-0">
+                    <p class="text-sm text-slate-100" x-text="u.n"></p>
+                    <p x-show="bdCount(u.id) > 0" class="text-[10px] font-mono tracking-wider uppercase text-slate-500" x-text="bdCount(u.id) + ' dans la liste' + (bdMaxFor(u.cat) !== Infinity ? ' · max ' + bdMaxFor(u.cat) : '')"></p>
+                    <div x-show="u.opts.length > 1" class="mt-1 flex flex-wrap gap-1">
+                      <template x-for="(o,i) in u.opts" :key="i">
+                        <button @click.stop="!bdFull(u) && bdAdd(u, o)" :disabled="bdFull(u)" class="px-1.5 py-0.5 rounded border border-void-700 text-[10px] font-mono text-slate-400 hover:border-neon-cyan hover:text-neon-cyan disabled:opacity-40"
+                          x-text="(o.lbl ? o.lbl + ' · ' : '') + o.pts"></button>
+                      </template>
+                    </div>
+                  </div>
+                  <span class="font-mono text-sm text-slate-100 whitespace-nowrap" x-text="u.opts[0].pts"></span>
+                </div>
+              </template>
+            </div>
+          </template>
+        </section>
       </div>
     </section>
 
@@ -2928,7 +3242,7 @@ function warRoomApp() {
     mode: 'analyse',
     cxOpen: { '40k':true, 'aos':true }, cxSel: null, cxQ: '', cxTxt: false,
     kwTip: null, kwTimer: null, kwEdit: false, kwDraft: '',
-    bd: { f:'', q:'', name:'', limit:2000, size:'strike', dets:[], items:[], libId:'' }, bdCopied: false,
+    bd: { f:'', q:'', name:'', limit:2000, size:'strike', dets:[], items:[], libId:'', cat:'', afford:false, sort:'az', group:'role' }, bdCopied: false, bdSel: '', bdPv: '', bdCol: {},
     bdLib: { lists:[], folders:[] }, bdLibOpen: false, bdLibMsg: '',
     bdSizes: { incursion:{ l:'Incursion', pts:1000, dp:2, en:2, ul:2 }, strike:{ l:'Strike Force', pts:2000, dp:3, en:4, ul:3 } },
     cxDeps() { return this.wStatus + '|' + this.aStatus; },
@@ -2953,26 +3267,108 @@ function warRoomApp() {
     },
     // --- BUILDER : composition de liste à partir des unités importées ---
     bdKey() { return 'warroom_builder_' + this.gameSystem; },
-    bdLoad() { let o = null; try { o = JSON.parse(localStorage.getItem(this.bdKey()) || 'null'); } catch (e) {} this.bd = Object.assign({ f:'', q:'', name:'', limit:2000, size:'strike', dets:[], items:[], libId:'' }, o || {}); },
+    bdLoad() { let o = null; try { o = JSON.parse(localStorage.getItem(this.bdKey()) || 'null'); } catch (e) {} this.bd = Object.assign({ f:'', q:'', name:'', limit:2000, size:'strike', dets:[], items:[], libId:'', cat:'', afford:false, sort:'az', group:'role' }, o || {}); this.bdSel = ''; this.bdPv = ''; },
     bdSave() { try { localStorage.setItem(this.bdKey(), JSON.stringify(this.bd)); } catch (e) {} },
     bdUnits() {
       this.cxDeps();
-      if (this.gameSystem === '40k') { const w = WAHA.db; return (w && w.units || []).map(u => ({ id:u.id, n:u.n, f:u.f, cat:u.role || 'Autres',
-        leads:u.leads || [], opts:(u.cost || []).filter(c => +c.c).map(c => ({ lbl:c.n ? c.n + ' fig.' : '', pts:+c.c })) })); }
-      const a = AOS.db; return (a && a.ws || []).map(x => { const kw = (x.kw || []).join(' ').toLowerCase();
+      const is40 = this.gameSystem === '40k', db = is40 ? WAHA.db : AOS.db, C = window.__bdUC;
+      if (C && C.db === db && C.gs === this.gameSystem) return C.v;
+      let v;
+      if (is40) v = ((db && db.units) || []).map(u => ({ id:u.id, n:u.n, f:u.f, cat:u.role || 'Autres', leads:u.leads || [],
+        opts:(u.cost || []).filter(c => +c.c).map(c => ({ lbl:c.n ? c.n + ' fig.' : '', pts:+c.c })).sort((a, b) => a.pts - b.pts) }));
+      else v = ((db && db.ws) || []).map(x => { const kw = (x.kw || []).join(' ').toLowerCase();
         return { id:x.id, n:x.n, f:x.f, cat:/\bhero/.test(kw) ? 'Héros' : /monster/.test(kw) ? 'Monstres' : /war machine/.test(kw) ? 'Machines de guerre' : 'Unités',
           opts:+x.pts ? [{ lbl:x.models ? x.models + ' fig.' : '', pts:+x.pts }] : [] }; });
+      const raw = new Map(); (is40 ? ((db && db.units) || []) : ((db && db.ws) || [])).forEach(r => raw.set(String(r.id), r));
+      window.__bdUC = { db, gs:this.gameSystem, v, raw };
+      return v;
+    },
+    bdRaw(id) { this.bdUnits(); const C = window.__bdUC; return C && C.raw ? C.raw.get(String(id)) || null : null; },
+    bdUnitOf(it) { return it ? (this.bdUnits().find(u => String(u.id) === String(it.id)) || { id:it.id, cat:it.cat, opts:[] }) : { opts:[] }; },
+    bdUnitOpts(it) { return it ? this.bdUnitOf(it).opts : []; },
+    bdOptIdx(it) { const o = this.bdUnitOpts(it), i = o.findIndex(x => x.pts === it.pts && (x.lbl || '') === (it.lbl || '')); return i < 0 ? 0 : i; },
+    bdSetOpt(it, i) { const o = this.bdUnitOpts(it)[+i]; if (it && o) { it.pts = o.pts; it.lbl = o.lbl; this.bdSave(); } },
+    bdPvUnit() { return this.bdUnits().find(u => String(u.id) === String(this.bdPv)) || { opts:[], cat:'' }; },
+    bdCatLabel(c) {
+      const M = { 'Epic Hero':'Héros épique', 'Characters':'Personnage', 'Battleline':'Ligne', 'Dedicated Transports':'Transport dédié', 'Infantry':'Infanterie', 'Mounted':'Monté',
+        'Beast':'Bête', 'Beasts':'Bête', 'Monster':'Monstre', 'Vehicle':'Véhicule', 'Fortification':'Fortification', 'Other':'Autre' };
+      return M[c] || c || '';
+    },
+    bdCatRank(c) { const ord = ['Epic Hero','Characters','Héros','Battleline','Dedicated Transports','Infantry','Mounted','Beast','Beasts','Monster','Monstres','Vehicle','Machines de guerre','Fortification','Unités']; const i = ord.indexOf(c); return i < 0 ? 99 : i; },
+    bdMaxFor(cat) { const R = this.bdRule(); if (!R) return Infinity; return cat === 'Epic Hero' ? 1 : (['Battleline','Dedicated Transports'].includes(cat) ? R.ul * 2 : R.ul); },
+    bdCount(id) { return this.bd.items.filter(x => String(x.id) === String(id)).length; },
+    bdFull(u) { return !!u && u.id !== undefined && this.bdCount(u.id) >= this.bdMaxFor(u.cat); },
+    bdRemaining() { return this.bdLimit() - this.bdTotal(); },
+    bdItPts(it) { const e = this.bdEnhOf(it); return (+it.pts || 0) + (e ? e.c : 0); },
+    bdFig(it) { const n = parseInt(it && it.lbl); return isNaN(n) ? '' : (n === 1 ? '1 figurine' : n + ' figurines'); },
+    bdWeapons(id) {
+      const r = this.bdRaw(id); if (!r) return '';
+      const src = (r.x && (r.x.w || r.x.wp)) || r.wp || [], names = [];
+      src.forEach(w => { if (w.n && !names.includes(w.n)) names.push(w.n); });
+      return names.slice(0, 4).join(' · ');
+    },
+    bdEnhText(it) { const e = this.bdEnhOf(it); if (!e) return ''; const d = this.bdDetObj(String(it.en).split('|')[0]), X = d && (d.x || d), r = X && (X.en || []).find(z => z.n === e.n); return r ? r.d : ''; },
+    bdDetObj(id) { return this.bdDetList().find(x => String(x.id) === String(id)) || null; },
+    bdDetX(id) { const d = this.bdDetObj(id); return d ? (d.x || { st:d.st || [], ab:d.ab || [], en:d.en || [] }) : { st:[], ab:[], en:[] }; },
+    bdArmyRules() { this.cxDeps(); return ((WAHA.db && WAHA.db.facab) || {})[this.bd.f] || []; },
+    bdAosRules() {
+      this.cxDeps(); const a = AOS.db; if (!a || !this.bd.f) return [];
+      const T = { battletraits:'Traits de bataille', abilities:'Aptitudes', formations:'Formations', battleformations:'Formations', heroictraits:'Traits héroïques', artefacts:'Artefacts', lores:'Domaines', spells:'Sorts', prayers:'Prières' };
+      const g = {};
+      a.rules.filter(r => r.f === this.bd.f).forEach(r => { const t = r.sub ? '◈ ' + r.sub : (T[r.type] || String(r.type || 'Règles').replace(/[_-]+/g, ' ').replace(/^./, c => c.toUpperCase())); (g[t] = g[t] || []).push(r); });
+      return Object.keys(g).sort((x, y) => x.localeCompare(y, 'fr')).map(t => ({ t, items:g[t] }));
+    },
+    bdTurn(t) {
+      t = String(t || '').toLowerCase();
+      if (!t) return { l:'', b:'border-void-700', t:'text-slate-100' };
+      if (/opponent|advers/.test(t)) return { l:'TOUR ADV.', b:'border-neon-red', t:'text-neon-red' };
+      if (/your|votre/.test(t)) return { l:'VOTRE TOUR', b:'border-neon-cyan', t:'text-neon-cyan' };
+      return { l:'LES DEUX TOURS', b:'border-neon-green', t:'text-neon-green' };
+    },
+    bdPhase(p) {
+      const M = { movement:'MOUVEMENT', shooting:'TIR', charge:'CHARGE', fight:'COMBAT', command:'COMMANDEMENT', any:'TOUTE PHASE', your:'', opponent:'', or:'/', and:'/' };
+      return String(p || '').replace(/\bphases?\b/ig, '').replace(/,/g, ' / ').replace(/[A-Za-z\-']+/g, w => { const k = w.toLowerCase(); return k in M ? M[k] : w.toUpperCase(); }).replace(/\s*\/\s*/g, ' / ').replace(/\s+/g, ' ').trim();
+    },
+    bdSelItem() { return this.bdSel ? (this.bd.items.find(x => x.uid === this.bdSel) || null) : null; },
+    bdSelect(uid) { this.bdSel = uid; this.bdPv = ''; },
+    bdPreview(id) { this.bdPv = id; this.bdSel = ''; },
+    bdCanEquip() { const it = this.bdSelItem(); return this.gameSystem === '40k' && !!it && it.cat === 'Characters'; },
+    bdIsEquipped(key) { const it = this.bdSelItem(); return !!it && it.en === key; },
+    bdEquip(key) { const it = this.bdSelItem(); if (!it) return; it.en = it.en === key ? '' : key; this.bdSave(); },
+    bdInspList() {
+      this.cxDeps();
+      const it = this.bdSelItem(), id = it ? it.id : this.bdPv; if (!id) return [];
+      const raw = this.bdRaw(id); if (!raw) return [];
+      const is40 = this.gameSystem === '40k', v = is40 ? CODEX.v40(raw) : CODEX.vAos(raw);
+      if (is40) v.leads = (raw.leads || []).map(i => { const r = this.bdRaw(i); return r && r.n; }).filter(Boolean);
+      return [{ key:(it ? it.uid : 'pv') + '|' + id, is40, raw, v }];
     },
     bdFactions() { return [...new Set(this.bdUnits().map(u => u.f).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')); },
-    bdPool() {
-      const q = (this.bd.q || '').toLowerCase().trim(), ord = ['Epic Hero','Characters','Héros','Battleline','Dedicated Transports','Infantry','Mounted','Beast','Beasts','Monster','Monstres','Vehicle','Machines de guerre','Fortification','Unités'];
-      const by = {}; this.bdUnits().filter(u => this.bd.f && u.f === this.bd.f && u.opts.length && (!q || u.n.toLowerCase().includes(q))).forEach(u => (by[u.cat] = by[u.cat] || []).push(u));
-      const rk = c => { const i = ord.indexOf(c); return i < 0 ? 99 : i; };
-      return Object.keys(by).sort((a, b) => rk(a) - rk(b) || a.localeCompare(b)).map(cat => ({ cat, units: by[cat].sort((a, b) => a.n.localeCompare(b.n, 'fr')) }));
+    bdBase() {
+      const q = (this.bd.q || '').toLowerCase().trim(), rem = this.bdRemaining();
+      return this.bdUnits().filter(u => this.bd.f && u.f === this.bd.f && u.opts.length && (!q || u.n.toLowerCase().includes(q)) && (!this.bd.afford || u.opts[0].pts <= rem));
     },
-    bdAdd(u, o) { this.bd.items.push({ uid: String(Date.now() + Math.random()), id:u.id, n:u.n, cat:u.cat, lbl:o.lbl, pts:o.pts, att:'', en:'' }); this.bdSave(); },
-    bdDup(it) { this.bd.items.splice(this.bd.items.indexOf(it) + 1, 0, Object.assign({}, it, { uid: String(Date.now() + Math.random()), att:'', en:'' })); this.bdSave(); },
-    bdDel(it) { this.bd.items.forEach(x => { if (String(x.att) === String(it.uid)) x.att = ''; }); this.bd.items = this.bd.items.filter(x => x !== it); this.bdSave(); },
+    bdCatChips() { const by = {}; this.bdBase().forEach(u => { by[u.cat] = (by[u.cat] || 0) + 1; }); return Object.keys(by).sort((a, b) => this.bdCatRank(a) - this.bdCatRank(b) || a.localeCompare(b)).map(c => ({ c, n:by[c] })); },
+    bdPool() {
+      const by = {}, cheap = this.bd.sort === 'cheap';
+      this.bdBase().filter(u => !this.bd.cat || u.cat === this.bd.cat).forEach(u => (by[u.cat] = by[u.cat] || []).push(u));
+      return Object.keys(by).sort((a, b) => this.bdCatRank(a) - this.bdCatRank(b) || a.localeCompare(b))
+        .map(cat => ({ cat, units: by[cat].sort((a, b) => (cheap ? a.opts[0].pts - b.opts[0].pts : 0) || a.n.localeCompare(b.n, 'fr')) }));
+    },
+    bdArmyGroups() {
+      const rows = this.bdRows();
+      if (this.bd.group === 'order') return rows.length ? [{ cat:'', rows }] : [];
+      const g = []; let last = null;
+      rows.forEach(r => {
+        if (r.d && last) { last.rows.push(r); return; }
+        let gr = g.find(x => x.cat === r.it.cat); if (!gr) { gr = { cat:r.it.cat, rows:[] }; g.push(gr); }
+        gr.rows.push(r); last = gr;
+      });
+      return g.sort((a, b) => this.bdCatRank(a.cat) - this.bdCatRank(b.cat));
+    },
+    bdAdd(u, o) { const uid = String(Date.now() + Math.random()); this.bd.items.push({ uid, id:u.id, n:u.n, cat:u.cat, lbl:o.lbl, pts:o.pts, att:'', en:'' }); this.bdSave(); this.bdSel = uid; this.bdPv = ''; },
+    bdDup(it) { const c = Object.assign({}, it, { uid: String(Date.now() + Math.random()), att:'', en:'' }); this.bd.items.splice(this.bd.items.indexOf(it) + 1, 0, c); this.bdSave(); this.bdSel = c.uid; },
+    bdDel(it) { this.bd.items.forEach(x => { if (String(x.att) === String(it.uid)) x.att = ''; }); this.bd.items = this.bd.items.filter(x => x !== it); if (this.bdSel === it.uid) this.bdSel = ''; this.bdSave(); },
     bdLeads(it) {
       const a = WAHA.db && WAHA.db.units; if (!a) return [];
       if (!window.__bdUM || window.__bdUM.a !== a) window.__bdUM = { a, m:new Map(a.map(u => [String(u.id), u.leads || []])) };
@@ -3081,8 +3477,8 @@ function warRoomApp() {
       if (ex) Object.assign(ex, meta); else { this.bd.libId = 'l' + Date.now().toString(36); data.libId = this.bd.libId; l = Object.assign({ id:this.bd.libId, folder:'', by:this.bdUser() }, meta); L.push(l); }
       this.bdSave(); this.bdLibSave(); this.bdCloudPush(l); this.bdFlash(ex ? '✓ Liste mise à jour' : '✓ Liste enregistrée');
     },
-    bdNew() { this.bd = { f:this.bd.f, q:'', name:'', limit:2000, size:this.bd.size, dets:[], items:[], libId:'' }; this.bdSave(); },
-    bdOpenList(id) { const l = this.bdLib.lists.find(x => x.id === id); if (!l) return; this.gameSystem = l.system; this.$nextTick(() => { this.bd = Object.assign({}, JSON.parse(JSON.stringify(l.data)), { libId:id }); this.bdSave(); this.bdLibOpen = false; }); },
+    bdNew() { this.bd = { f:this.bd.f, q:'', name:'', limit:2000, size:this.bd.size, dets:[], items:[], libId:'', cat:'', afford:false, sort:'az', group:this.bd.group || 'role' }; this.bdSel = ''; this.bdPv = ''; this.bdSave(); },
+    bdOpenList(id) { const l = this.bdLib.lists.find(x => x.id === id); if (!l) return; this.gameSystem = l.system; this.$nextTick(() => { this.bd = Object.assign({ cat:'', afford:false, sort:'az', group:'role' }, JSON.parse(JSON.stringify(l.data)), { libId:id }); this.bdSel = ''; this.bdPv = ''; this.bdSave(); this.bdLibOpen = false; }); },
     bdMoveList(id, f) { const l = this.bdLib.lists.find(x => x.id === id); if (l) { l.folder = f; this.bdLibSave(); this.bdCloudPush(l); } },
     bdDupList(id) { const l = this.bdLib.lists.find(x => x.id === id); if (!l) return; const c = JSON.parse(JSON.stringify(l)); c.id = 'l' + Date.now().toString(36); c.name += ' (copie)'; c.data.name = c.name; c.data.libId = c.id; c.cl = 0; c.by = this.bdUser(); this.bdLib.lists.push(c); this.bdLibSave(); this.bdCloudPush(c); },
     bdDelList(id) {
