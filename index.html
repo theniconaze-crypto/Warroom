@@ -1058,6 +1058,9 @@
                 :class="bd.cat === c.c ? 'border-neon-cyan text-neon-cyan bg-neon-cyan/10' : 'border-void-700 text-slate-400 hover:border-slate-500'"><span x-text="bdCatLabel(c.c)"></span> <span class="ml-1 opacity-60" x-text="c.n"></span></button>
             </template>
           </div>
+          <template x-for="a in Object.values(bdAllyAgg())" :key="a.f">
+            <p class="text-[11px] font-mono text-neon-amber" x-text="bdAllyRuleTxt(a)"></p>
+          </template>
           <p x-show="!bd.f" class="text-xs text-slate-500">Choisissez une faction pour afficher ses unités.</p>
           <p x-show="bd.f && !bdBase().length" class="text-xs text-slate-500">Aucune unité ne correspond aux filtres.</p>
 
@@ -1070,7 +1073,7 @@
                     class="shrink-0 w-6 h-6 mt-0.5 flex items-center justify-center rounded border text-sm leading-none transition"
                     :class="bdFull(u) ? 'border-void-800 text-slate-700 cursor-not-allowed' : 'border-neon-cyan/50 text-neon-cyan hover:bg-neon-cyan/10'">+</button>
                   <div class="flex-1 min-w-0">
-                    <p class="text-sm text-slate-100" x-text="u.n"></p>
+                    <p class="text-sm text-slate-100"><span x-text="u.n"></span> <span x-show="u.f !== bd.f" class="ml-1 px-1.5 py-0.5 rounded border border-neon-amber/50 text-neon-amber text-[10px] font-mono uppercase tracking-wider" x-text="u.f"></span></p>
                     <p x-show="bdCount(u.id) > 0" class="text-[10px] font-mono tracking-wider uppercase text-slate-500" x-text="bdCount(u.id) + ' dans la liste' + (bdMaxFor(u.cat) !== Infinity ? ' · max ' + bdMaxFor(u.cat) : '')"></p>
                     <div x-show="u.opts.length > 1" class="mt-1 flex flex-wrap gap-1">
                       <template x-for="(o,i) in u.opts" :key="i">
@@ -3400,7 +3403,7 @@ function warRoomApp() {
     kwTip: null, kwTimer: null, kwEdit: false, kwDraft: '',
     bd: { f:'', q:'', name:'', limit:2000, size:'strike', dets:[], items:[], libId:'', cat:'', afford:false, sort:'az', group:'role' }, bdCopied: false, bdSel: '', bdPv: '', bdCol: {},
     bdLib: { lists:[], folders:[] }, bdLibOpen: false, bdLibMsg: '', bdShare: null, bdView: null, bdMembers: [], _bdFLeg: [], _bdFOwn: {},
-    bdSizes: { incursion:{ l:'Incursion', pts:1000, dp:2, en:2, ul:2 }, strike:{ l:'Strike Force', pts:2000, dp:3, en:4, ul:3 } },
+    bdSizes: { incursion:{ l:'Incursion', pts:1000, dp:2, en:2, ul:2 }, strike:{ l:'Strike Force', pts:2000, dp:3, en:4, ul:3 }, onslaught:{ l:'Onslaught', pts:3000, dp:4, en:6, ul:4 } },
     cxDeps() { return this.wStatus + '|' + this.aStatus; },
     kwGloss() { try { return JSON.parse(localStorage.getItem('warroom_kwgloss') || '{}'); } catch (e) { return {}; } },
     kwGKey(k) { return this.gameSystem + '|' + String(k).toLowerCase().trim(); },
@@ -3457,7 +3460,7 @@ function warRoomApp() {
     bdHostSet() { const ids = new Set(this.bd.items.map(x => String(x.uid))), h = new Set(); this.bd.items.forEach(x => { if (x.att && ids.has(String(x.att))) h.add(String(x.att)); }); return h; },
     bdMaxFor(cat) { const R = this.bdRule(); if (!R) return Infinity; return cat === 'Epic Hero' ? 1 : (['Battleline','Dedicated Transports'].includes(cat) ? R.ul * 2 : R.ul); },
     bdCount(id) { return this.bd.items.filter(x => String(x.id) === String(id)).length; },
-    bdFull(u) { return !!u && u.id !== undefined && this.bdCount(u.id) >= this.bdMaxFor(u.cat); },
+    bdFull(u) { return !!u && u.id !== undefined && (this.bdCount(u.id) >= this.bdMaxFor(u.cat) || this.bdAllyOver(u, u.opts && u.opts[0] ? u.opts[0].pts : 0)); },
     bdRemaining() { return this.bdLimit() - this.bdTotal(); },
     bdItPts(it) { const e = this.bdEnhOf(it); return (+it.pts || 0) + (e ? e.c : 0); },
     bdFig(it) { const n = parseInt(it && it.lbl); return isNaN(n) ? '' : (n === 1 ? '1 figurine' : n + ' figurines'); },
@@ -3504,9 +3507,76 @@ function warRoomApp() {
       return [{ key:(it ? it.uid : 'pv') + '|' + id, is40, raw, v }];
     },
     bdFactions() { return [...new Set(this.bdUnits().map(u => u.f).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')); },
+    // --- Unités alliées : un détachement peut ouvrir certaines unités d'une autre faction, avec un plafond de points par taille de bataille ---
+    // Lu dans le texte du détachement : « You can include <Faction> <Mot-clé> units (excluding A, B and C units) in your army » + « Incursion: Up to 500 pts »…
+    // Table de repli si le texte n'est pas exploitable (détachement ou règle repérés par leur nom).
+    bdAllyTable: [ { m:/final day|star children/, f:'Tyranids', kw:['vanguard invader'], excl:['aircraft','broodlord','genestealers'], caps:{ incursion:500, strike:1000, onslaught:1500 } } ],
+    bdAllyAgg() {
+      this.cxDeps(); const out = {};
+      if (this.gameSystem !== '40k' || !this.bd.f) return out;
+      const lim = this.bdLimit(), key = this.bd.f + '|' + this.bd.size + '|' + lim + '|' + this.bd.dets.map(d => d.id).join(','), C = window.__bdAlly;
+      if (C && C.key === key && C.db === WAHA.db) return C.v;
+      const N = WAHA.norm, facs = this.bdFactions().filter(f => f !== this.bd.f);
+      const INC = /\b(?:can|may)\s+(?:also\s+)?(?:include|take|select|add|field)\b|\bcan be (?:included|taken|selected)\b|\bincluded in your army\b|\bunits? from\b|\ballied?\b/i;
+      const SZ = [['incursion', 'incursion'], ['strike', 'strike force'], ['onslaught', 'onslaught']];
+      const capsOf = t => { const c = {}; SZ.forEach(([k, w]) => { const m = t.match(new RegExp(w + '\\s*[:\\-–]?\\s*(?:up to|max(?:imum)?(?: of)?)?\\s*(\\d+)\\s*(?:points|pts)', 'i')); if (m) c[k] = +m[1]; }); return c; };
+      const list = x => String(x || '').split(/,|\band\b/i).map(y => N(y.replace(/\bunits?\b/ig, ''))).filter(Boolean);
+      this.bd.dets.forEach(c => {
+        const d = this.bdDetObj(c.id); if (!d) return;
+        const X = d.x || d, abs = (X.ab || []), txt = [X.lg || '', ...abs.map(a => (a.n || '') + '. ' + (a.d || ''))].join(' '), sents = txt.split(/(?<=[.!?])\s+/);
+        const nm = N(d.n + ' ' + abs.map(a => a.n).join(' '));
+        facs.forEach(f => {
+          const stem = N(f).replace(/s$/, ''), idx = sents.map((x, i) => N(x).includes(stem) && INC.test(x) ? i : -1).filter(i => i >= 0);
+          const tb = this.bdAllyTable.find(r => r.f === f && r.m.test(nm));
+          if (!idx.length && !tb) return;
+          let kw = [], excl = [], caps = {}, flat = null;
+          idx.forEach(i => {
+            const t = sents.slice(i, i + 8).join(' '), m = sents[i].match(/include\s+(.+?)\s+units?\s*\((?:excluding|except)\s+(.+?)\)/i);
+            if (m) { const k = N(m[1].replace(new RegExp(stem + 's?', 'ig'), '')); if (k) kw.push(k); excl = excl.concat(list(m[2])); }
+            Object.assign(caps, capsOf(t));
+            let q; if ((q = t.match(/(\d+)\s*%/))) flat = Math.round(lim * (+q[1]) / 100); else if ((q = t.match(/(\d+)\s*(?:points|pts)/i))) flat = +q[1];
+          });
+          if (tb) { if (!kw.length) kw = tb.kw.slice(); if (!excl.length) excl = tb.excl.slice(); if (!Object.keys(caps).length) caps = Object.assign({}, tb.caps); }
+          const cap = caps[this.bd.size] != null ? caps[this.bd.size] : flat, rule = { kw:[...new Set(kw)], excl:[...new Set(excl)] };
+          const cur = out[f];
+          if (!cur) out[f] = { f, det:d.n, cap, rules:[rule] };
+          else { cur.det += ' + ' + d.n; cur.rules.push(rule); cur.cap = (cur.cap == null || cap == null) ? null : Math.max(cur.cap, cap); }
+        });
+      });
+      window.__bdAlly = { key, db:WAHA.db, v:out };
+      return out;
+    },
+    // Faction « alliée » d'une unité : la faction de sa fiche si elle diffère de celle de la liste, sinon un mot-clé de faction d'une AUTRE faction
+    // porté par la fiche (ex. Lictor rangé chez Genestealer Cults avec « Faction : Tyranids, Genestealer Cults »). '' = unité native.
+    bdAllyFacOf(u) {
+      if (!u || this.gameSystem !== '40k' || !this.bd.f) return '';
+      const raw = this.bdRaw(u.id), f = u.f || (raw && raw.f) || '';
+      if (f && f !== this.bd.f) return f;
+      const kws = (raw && raw.kw) || [];
+      return this.bdFactions().find(x => x !== this.bd.f && kws.includes(WAHA.norm(x))) || '';
+    },
+    // Une unité alliée est-elle admise par un détachement choisi (mot-clé requis, exclusions) ?
+    bdAllyOk(u) {
+      const F = this.bdAllyFacOf(u); if (!F) return true;
+      const r = this.bdAllyAgg()[F]; if (!r) return false;
+      const raw = this.bdRaw(u.id), kws = (raw && raw.kw) || [], nn = WAHA.norm(u.n || (raw && raw.n) || '').split(' ');
+      return r.rules.some(q => q.kw.every(k => kws.includes(k)) && !q.excl.some(e => { const e1 = e.replace(/s$/, ''); return kws.includes(e) || kws.includes(e1) || nn.includes(e) || nn.includes(e1); }));
+    },
+    bdAllyRuleTxt(a) {
+      const q = a.rules[0] || { kw:[], excl:[] };
+      return '✦ ' + a.det + ' : ' + a.f + (q.kw.length ? ' · ' + q.kw.join(', ') : '') + (q.excl.length ? ' (hors ' + q.excl.join(', ') + ')' : '') + (a.cap != null ? ' — ' + this.bdAllyUsed(a.f) + ' / ' + a.cap + ' pts' : ' — plafond non détecté, à vérifier');
+    },
+    bdAllyUsed(f) { return this.bd.items.reduce((a, x) => { const r = this.bdRaw(x.id); return a + (r && this.bdAllyFacOf({ id:x.id, f:r.f, n:x.n }) === f ? this.bdItPts(x) : 0); }, 0); },
+    bdAllyOver(u, pts) {
+      const F = this.bdAllyFacOf(u); if (!F) return false;
+      if (!this.bdAllyOk(u)) return true;
+      const r = this.bdAllyAgg()[F];
+      return r.cap != null && this.bdAllyUsed(F) + (+pts || 0) > r.cap;
+    },
     bdBase() {
       const q = (this.bd.q || '').toLowerCase().trim(), rem = this.bdRemaining();
-      return this.bdUnits().filter(u => this.bd.f && u.f === this.bd.f && u.opts.length && (!q || u.n.toLowerCase().includes(q)) && (!this.bd.afford || u.opts[0].pts <= rem));
+      const ally = this.bdAllyAgg(), own = new Set(this.bdUnits().filter(u => u.f === this.bd.f).map(u => WAHA.norm(u.n)));   // une unité alliée déjà présente sous le même nom dans la faction n'est pas proposée en double
+      return this.bdUnits().filter(u => this.bd.f && (u.f === this.bd.f ? this.bdAllyOk(u) : (u.f && ally[u.f] && this.bdAllyOk(u) && !own.has(WAHA.norm(u.n)))) && u.opts.length && (!q || u.n.toLowerCase().includes(q)) && (!this.bd.afford || u.opts[0].pts <= rem));
     },
     bdCatChips() { const by = {}; this.bdBase().forEach(u => { by[u.cat] = (by[u.cat] || 0) + 1; }); return Object.keys(by).sort((a, b) => this.bdCatRank(a) - this.bdCatRank(b) || a.localeCompare(b)).map(c => ({ c, n:by[c] })); },
     bdPool() {
@@ -3529,7 +3599,7 @@ function warRoomApp() {
       g.forEach(gr => { if (gr.cat === 'Attached') gr.bl.sort((x, y) => this.bdCatRank(x.it.cat) - this.bdCatRank(y.it.cat)); gr.bl.forEach(bl => bl.rows.forEach(r => gr.rows.push(r))); });
       return g.sort((a, b) => this.bdSecRank(a.cat) - this.bdSecRank(b.cat));
     },
-    bdAdd(u, o) { const uid = String(Date.now() + Math.random()); this.bd.items.push({ uid, id:u.id, n:u.n, cat:u.cat, lbl:o.lbl, pts:o.pts, att:'', en:'' }); this.bdSave(); this.bdSel = uid; this.bdPv = ''; },
+    bdAdd(u, o) { if (this.bdAllyOver(u, o && o.pts)) return; const uid = String(Date.now() + Math.random()); this.bd.items.push({ uid, id:u.id, n:u.n, cat:u.cat, lbl:o.lbl, pts:o.pts, att:'', en:'' }); this.bdSave(); this.bdSel = uid; this.bdPv = ''; },
     bdDup(it) { const c = Object.assign({}, it, { uid: String(Date.now() + Math.random()), att:'', en:'' }); this.bd.items.splice(this.bd.items.indexOf(it) + 1, 0, c); this.bdSave(); this.bdSel = c.uid; },
     bdDel(it) { this.bd.items.forEach(x => { if (String(x.att) === String(it.uid)) x.att = ''; }); this.bd.items = this.bd.items.filter(x => x !== it); if (this.bdSel === it.uid) this.bdSel = ''; this.bdSave(); },
     bdLeads(it) {
@@ -3568,6 +3638,15 @@ function warRoomApp() {
     bdIssues() {
       const R = this.bdRule(), out = [], tot = this.bdTotal(), lim = this.bdLimit();
       if (tot > lim) out.push({ e:1, m:'Dépassement de ' + (tot - lim) + ' pts (' + tot + ' / ' + lim + ').' });
+      if (this.gameSystem === '40k') {
+        const agg = this.bdAllyAgg(), used = {}, bad = {};
+        this.bd.items.forEach(x => { const r = this.bdRaw(x.id), F = r && this.bdAllyFacOf({ id:x.id, f:r.f, n:x.n }); if (!F) return;
+          used[F] = (used[F] || 0) + this.bdItPts(x); if (!this.bdAllyOk({ id:x.id, f:r.f, n:x.n })) (bad[F] = bad[F] || []).push(x.n); });
+        Object.keys(used).forEach(f => { const a = agg[f];
+          if (!a) out.push({ e:1, m:'Unités ' + f + ' (' + [...new Set(bad[f] || [])].join(', ') + ') non autorisées : aucun détachement choisi ne permet d\'en inclure.' });
+          else if (bad[f]) out.push({ e:1, m:'Unités ' + f + ' : ' + [...new Set(bad[f])].join(', ') + ' non admise(s) par ' + a.det + '.' });
+          if (a && a.cap != null && used[f] > a.cap) out.push({ e:1, m:'Unités ' + f + ' : ' + used[f] + ' / ' + a.cap + ' pts autorisés (' + a.det + ').' }); });
+      }
       if (!R) return out;
       const cnt = {}; this.bd.items.forEach(x => { (cnt[x.id] = cnt[x.id] || { n:x.n, cat:x.cat, c:0 }).c++; });
       Object.values(cnt).forEach(u => { const m = u.cat === 'Epic Hero' ? 1 : (['Battleline','Dedicated Transports'].includes(u.cat) ? R.ul * 2 : R.ul);
