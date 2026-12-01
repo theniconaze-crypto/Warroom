@@ -2396,7 +2396,8 @@ const WAHA = (() => {
     const T = n => parseCSV(F[n]);
     const fac = {}, ab = {}, U = {}, wg = {}, FA = {};
     T('factions.csv').forEach(r => fac[r.id] = r.name);
-    T('abilities.csv').forEach(r => ab[r.id] = { n:r.name, d:strip(r.description), x:txt(r.description) });
+    const abF = {};   // nom d'aptitude -> faction propriétaire (Abilities.csv.faction_id) : sert aussi aux lignes sans ability_id
+    T('abilities.csv').forEach(r => { const af = fac[r.faction_id] || ''; ab[r.id] = { n:r.name, d:strip(r.description), x:txt(r.description), f:af }; if (af && r.name && !abF[norm(r.name)]) abF[norm(r.name)] = af; });
     T('datasheets.csv').forEach(r => { if (r.virtual !== 'true') U[r.id] = { id:r.id, n:r.name, nl:norm(r.name), f:fac[r.faction_id]||'', role:r.role||'', mod:[], wp:[], kw:[], ab:[], abx:[], fnp:0, cost:[], leads:[] }; });
     T('datasheets_models.csv').forEach(r => { const u = U[r.datasheet_id]; if (u) u.mod.push({ T:num(r.T), Sv:r.Sv, inv:r.inv_sv, W:num(r.W)||1, OC:num(r.OC), M:num(r.M) }); });
     T('datasheets_wargear.csv').forEach(r => {          // 1 seul profil (le premier) par ligne d'arme
@@ -2413,7 +2414,11 @@ const WAHA = (() => {
       const a = r.ability_id && ab[r.ability_id], n = (a ? a.n : r.name) || '';
       const dsc = ((a && a.d) || strip(r.description) || '').slice(0, 1600);
       u.ab.push(norm(n));
-      if (/faction/i.test(r.type || '')) { if (u.f && n) { const L = FA[u.f] = FA[u.f] || []; if (!L.some(x => x.n === n)) L.push({ n, d:dsc, dx:(a && a.x) || txt(r.description) || dsc }); } }
+      if (/faction/i.test(r.type || '')) {
+        // Une règle d'armée appartient à la faction qui la définit (Abilities.csv), pas à celle de la fiche qui la porte :
+        // une fiche GSC peut porter Synapse / Shadow in the Warp (règles Tyranids) sans que ce soient des règles GSC.
+        const own = (a && a.f) || abF[norm(n)] || '', owner = own || u.f;
+        if (owner && n) { const L = FA[owner] = FA[owner] || []; if (!L.some(x => x.n === n)) L.push({ n, d:dsc, dx:(a && a.x) || txt(r.description) || dsc, fx:own ? 1 : 0 }); } }
       else if (n && !u.abx.some(x => x.n === n)) u.abx.push({ n, d:dsc });
       const m = (n+' '+(r.parameter||'')).match(/feel no pain\s*(\d)\+/i); if (m) u.fnp = Math.max(u.fnp, +m[1]);
     });
@@ -2421,7 +2426,7 @@ const WAHA = (() => {
     T('datasheets_models_cost.csv').forEach(r => { const u = U[r.datasheet_id]; if (u) u.cost.push({ c:num(r.cost), n:parseInt((String(r.description).match(/(\d+)\s*model/i)||String(r.description).match(/\d+/)||[1])[0]) || 1 }); });
     T('datasheets_leader.csv').forEach(r => { const u = U[r.leader_id]; if (u) u.leads.push(r.attached_id); });
     const D = {}, cut = (s,n) => strip(s).slice(0,n);
-    T('detachments.csv').forEach(r => D[r.id] = { id:r.id, n:r.name, nl:norm(r.name), f:fac[r.faction_id]||'', fd:r.force_disposition||'', dp:r.dp||'', st:[], ab:[], en:[] });
+    T('detachments.csv').forEach(r => D[r.id] = { id:r.id, n:r.name, nl:norm(r.name), f:fac[r.faction_id]||'', fd:r.force_disposition||'', dp:r.dp||'', ed:r.edition||r.version||r.ruleset||r.legacy||r.status||'', st:[], ab:[], en:[] });
     T('stratagems.csv').forEach(r => { const d = D[r.detachment_id]; if (d) d.st.push({ n:r.name, cp:r.cp_cost, turn:r.turn, ph:r.phase, d:cut(r.description,2500) }); });
     T('detachment_abilities.csv').forEach(r => { const d = D[r.detachment_id]; if (d) d.ab.push({ n:r.name, d:cut(r.description,2500) }); });
     T('enhancements.csv').forEach(r => { const d = D[r.detachment_id]; if (d) d.en.push({ n:r.name, c:r.cost, d:cut(r.description,900) }); });
@@ -2449,7 +2454,45 @@ const WAHA = (() => {
 
   let IDX = null;
   const info = db => `${db.units.length} fiches` + (db.meta && db.meta.last ? ` (export du ${db.meta.last})` : '');
+  // Une règle d'armée listée chez plusieurs factions n'appartient qu'à celle dont les fiches la portent massivement
+  // (ex. Synapse : fiches Tyranids nombreuses, quelques fiches GSC) — sauf si Abilities.csv désigne explicitement son propriétaire (fx).
+  // Règles d'armée dont le propriétaire est connu : elles sont forcées dans cette faction et retirées de toutes les autres
+  // (les fiches d'autres factions, ex. Genestealer Cults, peuvent les porter sans qu'elles leur appartiennent). À compléter au besoin.
+  const FAC_OWNER = { 'synapse':'Tyranids', 'shadow in the warp':'Tyranids' };
+  function forceOwners(db) {
+    const FA = db.facab; if (!FA) return;
+    const names = new Set([...Object.keys(FA), ...(db.units || []).map(u => u.f)].filter(Boolean));
+    Object.keys(FAC_OWNER).forEach(k => {
+      const owner = [...names].find(f => norm(f) === norm(FAC_OWNER[k])); if (!owner) return;
+      let ent = null;
+      Object.keys(FA).forEach(f => { if (f === owner) return; FA[f] = FA[f].filter(a => { if (norm(a.n) !== k) return true; ent = ent || a; return false; }); if (!FA[f].length) delete FA[f]; });
+      const L = FA[owner] = FA[owner] || [];
+      if (ent && !L.some(a => norm(a.n) === k)) L.push(Object.assign({}, ent, { fx:1 }));
+    });
+  }
+  function fixFacab(db) {
+    const FA = db.facab; if (!FA) return;
+    forceOwners(db);
+    const cnt = {}, listed = {};
+    Object.keys(FA).forEach(f => FA[f].forEach(a => { const k = norm(a.n); (listed[k] = listed[k] || new Set()).add(f); }));
+    (db.units || []).forEach(u => { if (!u.f) return; new Set(u.ab || []).forEach(k => { if (listed[k]) { const c = cnt[k] = cnt[k] || {}; c[u.f] = (c[u.f] || 0) + 1; } }); });
+    Object.keys(FA).forEach(f => {
+      FA[f] = FA[f].filter(a => { const k = norm(a.n); if (a.fx || listed[k].size < 2) return true; const c = cnt[k] || {}, top = Math.max(0, ...Object.values(c)); return (c[f] || 0) > top * 0.5; });
+      if (!FA[f].length) delete FA[f];
+    });
+  }
+  // 11e : seuls les détachements jouables en v11 (points de détachement 1-3, pas de marque « legacy ») sont proposés ; les v10 sont masqués.
+  // La liste complète reste dans db._det0 (non sérialisée) pour ne rien perdre.
+  function filterDets(db) {
+    if (!db.det) return;
+    if (!db._det0) Object.defineProperty(db, '_det0', { value:db.det, enumerable:false, writable:true });
+    const all = db._det0, ok = d => [1, 2, 3].includes(+d.dp), hasDp = all.some(ok);
+    const old = d => /legacy|10th|10e|v10|ancien|archiv|retir|former|supersed|obsol/i.test([d.ed, d.x && d.x.t].join(' '));
+    const keep = all.filter(d => !old(d) && (!hasDp || ok(d)));
+    db.det = keep.length ? keep : all;
+  }
   function setDB(db) {
+    fixFacab(db); filterDets(db);
     api.db = db; IDX = { n:{}, s:{}, id:{} };
     db.units.forEach(u => { IDX.id[u.id] = u; (IDX.n[u.nl] = IDX.n[u.nl]||[]).push(u); (IDX.s[sing(u.nl)] = IDX.s[sing(u.nl)]||[]).push(u); });
     IDX.sn = Object.keys(IDX.s).filter(n => n.length >= 5).sort((a,b) => b.length-a.length);
@@ -4075,7 +4118,7 @@ function warRoomApp() {
         let cloudMsg = ' — ☁ envoyé sur Firestore';
         try { await CLOUDDATA.put('waha', db); this.dataSyncStatus = '☁ synchronisé'; } catch (e) { console.warn(e); cloudMsg = ' — ⚠ ENVOI FIRESTORE ÉCHOUÉ (données sur ce poste uniquement) : ' + (e.message || e); this.dataSyncStatus = '☁ envoi échoué (local uniquement)'; }
         const missing = ['datasheets_wargear.csv','datasheets_keywords.csv','datasheets_models_cost.csv','datasheets_abilities.csv','datasheets_leader.csv','detachments.csv','stratagems.csv','detachment_abilities.csv','enhancements.csv'].filter(n => !F[n]);
-        this.wStatus = '✓ ' + WAHA.info(db) + ' importées' + (missing.length ? ' — fichiers absents (analyse partielle) : ' + missing.join(', ') : '') + cloudMsg;
+        this.wStatus = '✓ ' + WAHA.info(db) + ' importées' + (db._det0 && db._det0.length > db.det.length ? ' — ' + (db._det0.length - db.det.length) + ' détachement(s) non jouable(s) en v11 masqué(s)' : '') + (missing.length ? ' — fichiers absents (analyse partielle) : ' + missing.join(', ') : '') + cloudMsg;
       } catch (e) { this.wStatus = '✗ ' + (e.message || e); }
       ev.target.value = '';
     },
